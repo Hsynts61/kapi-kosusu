@@ -305,7 +305,11 @@ export function GameShell() {
 
         {/* Instant Start Overlay (shown only before first drag/move) */}
         {hud.phase === "ready" && (
-          <StartOverlay profile={profile} onBuyUpgrade={handleBuyUpgrade} />
+          <StartOverlay
+            profile={profile}
+            onBuyUpgrade={handleBuyUpgrade}
+            onStart={() => engineRef.current?.startRun()}
+          />
         )}
 
         {/* Victory / Defeat Modal */}

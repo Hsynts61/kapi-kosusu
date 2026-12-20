@@ -130,16 +130,30 @@ export class GameEngine {
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const rect = parent.getBoundingClientRect();
+    const nextW = Math.max(280, Math.round(rect.width || window.innerWidth));
+    const nextH = Math.max(460, Math.round(rect.height || window.innerHeight));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.width = Math.max(280, rect.width);
-    this.height = Math.max(460, rect.height);
+    if (
+      this.width === nextW &&
+      this.height === nextH &&
+      this.canvas.width === Math.round(nextW * dpr) &&
+      this.canvas.height === Math.round(nextH * dpr)
+    ) {
+      return;
+    }
+    this.width = nextW;
+    this.height = nextH;
     this.canvas.width = Math.round(this.width * dpr);
     this.canvas.height = Math.round(this.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
 
+  private resizeObserver: ResizeObserver | null = null;
+  private activeTouchId: number | null = null;
+
   private bindEvents(): void {
     window.addEventListener("resize", this.handleResize);
+    window.addEventListener("orientationchange", this.handleResize);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
 
@@ -147,10 +161,22 @@ export class GameEngine {
     window.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("pointercancel", this.onPointerUp);
+
+    // Native touch events for iOS Safari & Android in-app WebViews
+    this.canvas.addEventListener("touchstart", this.onTouchStart, { passive: false });
+    window.addEventListener("touchmove", this.onTouchMove, { passive: false });
+    window.addEventListener("touchend", this.onTouchEnd);
+    window.addEventListener("touchcancel", this.onTouchEnd);
+
+    if (typeof ResizeObserver !== "undefined" && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
   }
 
   private unbindEvents(): void {
     window.removeEventListener("resize", this.handleResize);
+    window.removeEventListener("orientationchange", this.handleResize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
 
@@ -158,6 +184,16 @@ export class GameEngine {
     window.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
     window.removeEventListener("pointercancel", this.onPointerUp);
+
+    this.canvas.removeEventListener("touchstart", this.onTouchStart);
+    window.removeEventListener("touchmove", this.onTouchMove);
+    window.removeEventListener("touchend", this.onTouchEnd);
+    window.removeEventListener("touchcancel", this.onTouchEnd);
+
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -182,23 +218,26 @@ export class GameEngine {
     }
   };
 
-  private onPointerDown = (e: PointerEvent): void => {
-    soundEngine.unlock();
+  private beginDrag(clientX: number): void {
+    try {
+      soundEngine.unlock();
+    } catch {
+      // ignore audio unlock errors on restricted browsers
+    }
     this.pointerActive = true;
-    this.pointerStartX = e.clientX;
+    this.pointerStartX = clientX;
     this.playerStartX = this.targetX;
 
     if (this.phase === "ready") {
       this.startRun();
     }
-  };
+  }
 
-  private onPointerMove = (e: PointerEvent): void => {
+  private moveDrag(clientX: number): void {
     if (!this.pointerActive) return;
     if (this.phase !== "running" && this.phase !== "ready") return;
 
-    const dx = e.clientX - this.pointerStartX;
-    // Sensitive, crisp 1:1 feeling drag across the 9:16 track
+    const dx = clientX - this.pointerStartX;
     const roadPixels = this.width * 0.42;
     const nextX = this.playerStartX + (dx / Math.max(120, roadPixels)) * 1.15;
     this.targetX = Math.max(-0.82, Math.min(0.82, nextX));
@@ -206,10 +245,55 @@ export class GameEngine {
     if (this.phase === "ready" && Math.abs(dx) > 4) {
       this.startRun();
     }
+  }
+
+  private endDrag(): void {
+    this.pointerActive = false;
+    this.activeTouchId = null;
+  }
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") return; // Handled by native touchstart for iOS/WebView reliability
+    this.beginDrag(e.clientX);
   };
 
-  private onPointerUp = (): void => {
-    this.pointerActive = false;
+  private onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") return;
+    this.moveDrag(e.clientX);
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === "touch") return;
+    this.endDrag();
+  };
+
+  private onTouchStart = (e: TouchEvent): void => {
+    if (e.touches.length === 0) return;
+    e.preventDefault();
+    const touch = e.touches[0];
+    this.activeTouchId = touch.identifier;
+    this.beginDrag(touch.clientX);
+  };
+
+  private onTouchMove = (e: TouchEvent): void => {
+    if (!this.pointerActive || e.touches.length === 0) return;
+    if (this.phase === "running" || this.phase === "ready") {
+      e.preventDefault();
+    }
+    let touch = e.touches[0];
+    if (this.activeTouchId !== null) {
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === this.activeTouchId) {
+          touch = e.touches[i];
+          break;
+        }
+      }
+    }
+    this.moveDrag(touch.clientX);
+  };
+
+  private onTouchEnd = (): void => {
+    this.endDrag();
   };
 
   private triggerShake(intensity: number, duration: number): void {
