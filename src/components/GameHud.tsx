@@ -12,21 +12,26 @@ import {
   Zap,
 } from "lucide-react";
 import type { HudSnapshot } from "@/game/types";
+import { getAvatarOption, type GameMode, type PlayerProfile } from "@/lib/types";
 
 interface GameHudProps {
   hud: HudSnapshot;
-  totalCoins: number;
+  mode: GameMode;
+  profile: PlayerProfile;
   muted: boolean;
   onToggleMute: () => void;
   onOpenLeaderboard: () => void;
+  onOpenProfile: () => void;
 }
 
 export function GameHud({
   hud,
-  totalCoins,
+  mode,
+  profile,
   muted,
   onToggleMute,
   onOpenLeaderboard,
+  onOpenProfile,
 }: GameHudProps) {
   const levelLabel = hud.isEndless
     ? `SONSUZ #${hud.levelNumber - 20}`
@@ -37,34 +42,47 @@ export function GameHud({
     hud.phase === "clashing" ||
     hud.phase === "bonus";
 
-  const displayedCoins = isActiveRun ? totalCoins + hud.runCoins : totalCoins;
+  const displayedCoins = isActiveRun ? profile.coins + hud.runCoins : profile.coins;
+  const avatar = getAvatarOption(profile.avatar);
 
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-1.5 px-3 pt-3">
       {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2">
-        {/* Coins Pill */}
-        <div
-          id="hud-coins"
-          className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-slate-900/75 px-3 py-1.5 text-amber-300 shadow-lg ring-1 ring-white/15 backdrop-blur-md"
-        >
-          <Coins className="h-4 w-4 shrink-0 text-amber-400" />
-          <span className="text-sm font-black tracking-tight text-white tabular-nums">
-            {displayedCoins.toLocaleString("tr-TR")}
-          </span>
+      <div className="flex items-center justify-between gap-1.5">
+        {/* Left: Profile Avatar + Coins Pill */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            id="btn-profile"
+            type="button"
+            onClick={onOpenProfile}
+            aria-label="Komutan Profili"
+            title="Komutan Profili"
+            className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br ${avatar.bg} text-lg shadow-lg ring-2 ring-white/40 transition active:scale-90 hover:brightness-110`}
+          >
+            {avatar.emoji}
+          </button>
+          <div
+            id="hud-coins"
+            className="flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1.5 text-amber-300 shadow-lg ring-1 ring-white/15 backdrop-blur-md"
+          >
+            <Coins className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span className="text-xs font-black tracking-tight text-white tabular-nums">
+              {displayedCoins.toLocaleString("tr-TR")}
+            </span>
+          </div>
         </div>
 
         {/* Center Level Pill */}
         <div className="flex flex-col items-center">
-          <div className="flex items-center gap-1.5 rounded-full bg-slate-900/80 px-3.5 py-1 text-xs font-black tracking-wider text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
+          <div className="flex items-center gap-1 rounded-full bg-slate-900/80 px-3 py-1 text-xs font-black tracking-wider text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
             {hud.isEndless ? (
               <Flame className="h-3.5 w-3.5 text-orange-400" />
             ) : hud.isBossLevel ? (
               <Crown className="h-3.5 w-3.5 text-rose-400" />
             ) : null}
             <span>{levelLabel}</span>
-            {hud.isBossLevel && (
-              <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+            {mode === "runner" && hud.isBossLevel && (
+              <span className="rounded bg-rose-500 px-1 py-0.5 text-[9px] font-black text-white">
                 BOSS
               </span>
             )}
@@ -100,16 +118,20 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Track Progress Bar */}
+      {/* Track / Fortress Progress Bar */}
       <div className="mx-auto flex w-full max-w-[230px] items-center gap-2">
         <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/65 p-0.5 ring-1 ring-white/20 backdrop-blur-sm">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width] duration-100"
+            className={`h-full rounded-full transition-[width] duration-100 ${
+              mode === "cannon"
+                ? "bg-gradient-to-r from-amber-400 to-rose-500"
+                : "bg-gradient-to-r from-sky-400 to-emerald-400"
+            }`}
             style={{ width: `${Math.round(hud.progress * 100)}%` }}
           />
         </div>
         <div className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-black text-white shadow ring-1 ring-white/40">
-          {hud.isBossLevel ? "B" : "!"}
+          {mode === "cannon" ? "K" : hud.isBossLevel ? "B" : "!"}
         </div>
       </div>
 
@@ -122,6 +144,12 @@ export function GameHud({
               {hud.score.toLocaleString("tr-TR")}
             </span>
           </div>
+
+          {mode === "cannon" && (
+            <div className="rounded-full bg-sky-600/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-white/30">
+              Ordu: {hud.squadCount}
+            </div>
+          )}
 
           {hud.hasShield && (
             <div className="flex items-center gap-1 rounded-full bg-sky-500/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-sky-200/70">

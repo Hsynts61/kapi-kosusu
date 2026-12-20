@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Cloud, Crown, HardDrive, Pencil, RefreshCw, Trophy, X } from "lucide-react";
-import type { LeaderboardEntry, PlayerProfile } from "@/lib/types";
+import { getAvatarOption, type LeaderboardEntry, type PlayerProfile } from "@/lib/types";
 
 interface LeaderboardModalProps {
   profile: PlayerProfile;
@@ -242,10 +242,11 @@ export function LeaderboardModal({
                         )}
                       </span>
                       <div className="truncate">
-                        <div className="truncate font-extrabold text-white">
-                          {entry.username}
+                        <div className="flex items-center gap-1 truncate font-extrabold text-white">
+                          <span>{getAvatarOption(entry.avatar).emoji}</span>
+                          <span className="truncate">{entry.username}</span>
                           {isMe && (
-                            <span className="ml-1.5 rounded bg-sky-400/30 px-1 py-0.5 text-[9px] font-black text-sky-200">
+                            <span className="ml-1 rounded bg-sky-400/30 px-1 py-0.5 text-[9px] font-black text-sky-200">
                               SEN
                             </span>
                           )}
@@ -253,7 +254,8 @@ export function LeaderboardModal({
                         <div className="text-[10px] font-semibold text-slate-400">
                           {entry.current_level > 20
                             ? `Sonsuz #${entry.current_level - 20}`
-                            : `Bölüm ${entry.current_level}`}
+                            : `Koşu Sv.${entry.current_level}`}
+                          {entry.mob_level ? ` • Top Sv.${entry.mob_level}` : ""}
                         </div>
                       </div>
                     </div>

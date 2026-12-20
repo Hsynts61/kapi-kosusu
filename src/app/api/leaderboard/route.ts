@@ -24,11 +24,13 @@ export async function GET() {
       SELECT
         player_id,
         username,
+        avatar,
         current_level,
-        high_score,
+        mob_level,
+        GREATEST(high_score, mob_high_score) AS best_score,
         updated_at
       FROM players
-      ORDER BY high_score DESC, current_level DESC, updated_at ASC
+      ORDER BY GREATEST(high_score, mob_high_score) DESC, GREATEST(current_level, mob_level) DESC, updated_at ASC
       LIMIT 50
     `;
 
@@ -36,9 +38,13 @@ export async function GET() {
       rank: idx + 1,
       player_id: String(row.player_id),
       username: String(row.username),
+      avatar: String(row.avatar ?? "helmet"),
       current_level: Number(row.current_level),
-      high_score: Number(row.high_score),
-      updated_at: row.updated_at ? new Date(row.updated_at as string).toISOString() : new Date().toISOString(),
+      mob_level: Number(row.mob_level ?? 1),
+      high_score: Number(row.best_score ?? 0),
+      updated_at: row.updated_at
+        ? new Date(row.updated_at as string).toISOString()
+        : new Date().toISOString(),
     }));
 
     return NextResponse.json({

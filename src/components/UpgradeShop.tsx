@@ -2,29 +2,35 @@
 
 import { Coins, Swords, TrendingUp, Users } from "lucide-react";
 import {
+  getCannonFireRate,
   getIncomeMultiplier,
   getStartingSquadSize,
   getUnitPower,
   getUpgradeCost,
   UPGRADE_DEFINITIONS,
+  type GameMode,
   type PlayerProfile,
   type UpgradeKey,
 } from "@/lib/types";
 
 interface UpgradeShopProps {
   profile: PlayerProfile;
+  mode?: GameMode;
   onBuyUpgrade: (key: UpgradeKey) => void;
   compact?: boolean;
 }
 
 export function UpgradeShop({
   profile,
+  mode = "runner",
   onBuyUpgrade,
   compact = false,
 }: UpgradeShopProps) {
   const getStatPreview = (key: UpgradeKey) => {
     if (key === "squad") {
-      return `${getStartingSquadSize(profile.upgrade_squad)} Asker`;
+      return mode === "cannon"
+        ? `${getCannonFireRate(profile.upgrade_squad)}/sn Atış`
+        : `${getStartingSquadSize(profile.upgrade_squad)} Asker`;
     }
     if (key === "income") {
       return `${getIncomeMultiplier(profile.upgrade_income)}x Altın`;
