@@ -137,6 +137,7 @@ export class GameEngine {
     if (this.phase !== "ready") return;
     try {
       soundEngine.unlock();
+      soundEngine.playStart();
     } catch {
       // ignore
     }
