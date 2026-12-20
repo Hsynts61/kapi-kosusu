@@ -501,66 +501,61 @@ function drawMysteryBox(
 ) {
   const p = projectPoint(box.x, relZ, width, height);
   const scale = p.scale;
-  const size = Math.max(14, 42 * scale);
+  const r = Math.max(9, 24 * scale);
   const bob = Math.abs(Math.sin(time * 4 + box.bobPhase)) * 7 * scale;
-  const left = p.x - size * 0.5;
-  const top = p.y - size - bob;
+  const cy = p.y - r * 1.35 - bob;
 
   ctx.save();
   // Ground glow shadow
-  ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
+  ctx.fillStyle = "rgba(250, 204, 21, 0.36)";
   ctx.beginPath();
-  ctx.ellipse(p.x, p.y, size * 0.65, size * 0.22, 0, 0, Math.PI * 2);
+  ctx.ellipse(p.x, p.y, r * 1.05, r * 0.34, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Top 3D lid bevel
-  const bevel = size * 0.22;
-  ctx.fillStyle = "#fde047";
+  // Pulsing outer golden halo ring
+  const pulse = 1 + Math.sin(time * 6 + box.bobPhase) * 0.1;
+  ctx.strokeStyle = "rgba(254, 240, 138, 0.85)";
+  ctx.lineWidth = Math.max(1.5, 2.8 * scale);
   ctx.beginPath();
-  ctx.moveTo(left, top);
-  ctx.lineTo(left + bevel * 0.6, top - bevel);
-  ctx.lineTo(left + size + bevel * 0.6, top - bevel);
-  ctx.lineTo(left + size, top);
-  ctx.closePath();
-  ctx.fill();
-
-  // Right 3D side panel
-  ctx.fillStyle = "#b45309";
-  ctx.beginPath();
-  ctx.moveTo(left + size, top);
-  ctx.lineTo(left + size + bevel * 0.6, top - bevel);
-  ctx.lineTo(left + size + bevel * 0.6, top + size - bevel);
-  ctx.lineTo(left + size, top + size);
-  ctx.closePath();
-  ctx.fill();
-
-  // Front crate face
-  const faceGrad = ctx.createLinearGradient(left, top, left, top + size);
-  faceGrad.addColorStop(0, "#fbbf24");
-  faceGrad.addColorStop(1, "#d97706");
-  ctx.fillStyle = faceGrad;
-  drawRoundedRect(ctx, left, top, size, size, 6 * scale);
-  ctx.fill();
-
-  // Crisp metallic border & corner rivets
-  ctx.strokeStyle = "#fef3c7";
-  ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+  ctx.arc(p.x, cy, r * 1.18 * pulse, 0, Math.PI * 2);
   ctx.stroke();
 
-  const inset = size * 0.14;
-  ctx.fillStyle = "#78350f";
-  const rivetR = Math.max(1.2, 2.2 * scale);
-  const corners = [
-    [left + inset, top + inset],
-    [left + size - inset, top + inset],
-    [left + inset, top + size - inset],
-    [left + size - inset, top + size - inset],
-  ];
-  for (const [rx, ry] of corners) {
-    ctx.beginPath();
-    ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  // 3D glossy golden sphere
+  const sphereGrad = ctx.createRadialGradient(
+    p.x - r * 0.32,
+    cy - r * 0.32,
+    r * 0.1,
+    p.x,
+    cy,
+    r
+  );
+  sphereGrad.addColorStop(0, "#fef9c3");
+  sphereGrad.addColorStop(0.42, "#fbbf24");
+  sphereGrad.addColorStop(0.85, "#d97706");
+  sphereGrad.addColorStop(1, "#92400e");
+  ctx.fillStyle = sphereGrad;
+  ctx.beginPath();
+  ctx.arc(p.x, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp light rim
+  ctx.strokeStyle = "#fef3c7";
+  ctx.lineWidth = Math.max(1.5, 2.4 * scale);
+  ctx.stroke();
+
+  // Specular highlight dot
+  ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.beginPath();
+  ctx.ellipse(
+    p.x - r * 0.34,
+    cy - r * 0.36,
+    r * 0.24,
+    r * 0.14,
+    -0.6,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
 
   // Bold pulsing ? symbol
   const qScale = 1 + Math.sin(time * 6 + box.bobPhase) * 0.08;
@@ -569,9 +564,9 @@ function drawMysteryBox(
   ctx.textBaseline = "middle";
   ctx.lineWidth = Math.max(2, 4 * scale);
   ctx.strokeStyle = "#78350f";
-  ctx.strokeText("?", p.x, top + size * 0.54);
+  ctx.strokeText("?", p.x, cy + 1);
   ctx.fillStyle = "#ffffff";
-  ctx.fillText("?", p.x, top + size * 0.54);
+  ctx.fillText("?", p.x, cy + 1);
 
   ctx.restore();
 }
