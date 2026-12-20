@@ -9,6 +9,7 @@ import type {
   LevelData,
   LevelTheme,
   MiniPatrol,
+  MysteryBoxItem,
   Obstacle,
   PowerUpItem,
   SceneryProp,
@@ -26,6 +27,7 @@ export interface RenderState {
   squadCount: number;
   hasShield: boolean;
   magnetActive: boolean;
+  powerBoostActive: boolean;
   comboCount: number;
   clashPulse: number;
   bossHitFlash: number;
@@ -274,6 +276,17 @@ export function renderGame(
     }
   }
 
+  for (const box of level.mysteryBoxes) {
+    if (box.collected) continue;
+    const rz = box.z - playerZ;
+    if (rz > -5 && rz < DRAW_DISTANCE) {
+      items.push({
+        z: rz,
+        draw: () => drawMysteryBox(ctx, box, rz, width, height, time),
+      });
+    }
+  }
+
   for (const patrol of level.patrols) {
     if (patrol.defeated || patrol.count <= 0) continue;
     const rz = patrol.z - playerZ;
@@ -329,6 +342,7 @@ export function renderGame(
           state.phase,
           state.hasShield,
           state.magnetActive,
+          state.powerBoostActive,
           state.comboCount
         ),
     });
@@ -474,6 +488,91 @@ function drawPowerUp(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(pu.kind === "shield" ? "🛡️" : "🧲", p.x, cy + 1);
+  ctx.restore();
+}
+
+function drawMysteryBox(
+  ctx: CanvasRenderingContext2D,
+  box: MysteryBoxItem,
+  relZ: number,
+  width: number,
+  height: number,
+  time: number
+) {
+  const p = projectPoint(box.x, relZ, width, height);
+  const scale = p.scale;
+  const size = Math.max(14, 42 * scale);
+  const bob = Math.abs(Math.sin(time * 4 + box.bobPhase)) * 7 * scale;
+  const left = p.x - size * 0.5;
+  const top = p.y - size - bob;
+
+  ctx.save();
+  // Ground glow shadow
+  ctx.fillStyle = "rgba(250, 204, 21, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, size * 0.65, size * 0.22, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Top 3D lid bevel
+  const bevel = size * 0.22;
+  ctx.fillStyle = "#fde047";
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(left + bevel * 0.6, top - bevel);
+  ctx.lineTo(left + size + bevel * 0.6, top - bevel);
+  ctx.lineTo(left + size, top);
+  ctx.closePath();
+  ctx.fill();
+
+  // Right 3D side panel
+  ctx.fillStyle = "#b45309";
+  ctx.beginPath();
+  ctx.moveTo(left + size, top);
+  ctx.lineTo(left + size + bevel * 0.6, top - bevel);
+  ctx.lineTo(left + size + bevel * 0.6, top + size - bevel);
+  ctx.lineTo(left + size, top + size);
+  ctx.closePath();
+  ctx.fill();
+
+  // Front crate face
+  const faceGrad = ctx.createLinearGradient(left, top, left, top + size);
+  faceGrad.addColorStop(0, "#fbbf24");
+  faceGrad.addColorStop(1, "#d97706");
+  ctx.fillStyle = faceGrad;
+  drawRoundedRect(ctx, left, top, size, size, 6 * scale);
+  ctx.fill();
+
+  // Crisp metallic border & corner rivets
+  ctx.strokeStyle = "#fef3c7";
+  ctx.lineWidth = Math.max(1.5, 2.5 * scale);
+  ctx.stroke();
+
+  const inset = size * 0.14;
+  ctx.fillStyle = "#78350f";
+  const rivetR = Math.max(1.2, 2.2 * scale);
+  const corners = [
+    [left + inset, top + inset],
+    [left + size - inset, top + inset],
+    [left + inset, top + size - inset],
+    [left + size - inset, top + size - inset],
+  ];
+  for (const [rx, ry] of corners) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bold pulsing ? symbol
+  const qScale = 1 + Math.sin(time * 6 + box.bobPhase) * 0.08;
+  ctx.font = `900 ${Math.max(11, Math.round(28 * scale * qScale))}px system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = Math.max(2, 4 * scale);
+  ctx.strokeStyle = "#78350f";
+  ctx.strokeText("?", p.x, top + size * 0.54);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("?", p.x, top + size * 0.54);
+
   ctx.restore();
 }
 
@@ -969,6 +1068,7 @@ function drawPlayerCrowd(
   phase: GamePhase,
   hasShield: boolean,
   magnetActive: boolean,
+  powerBoostActive: boolean,
   comboCount: number
 ) {
   const center = projectPoint(playerX, 0, width, height);
@@ -976,19 +1076,23 @@ function drawPlayerCrowd(
   const goldenAngle = 2.3999632;
   const spread = Math.min(68, 12 + Math.sqrt(visibleCount) * 6.2);
 
-  // Ground Aura for Magnet or Fever Combo
-  if (magnetActive || comboCount >= 3) {
+  // Ground Aura for Power Boost, Magnet, or Fever Combo
+  if (powerBoostActive || magnetActive || comboCount >= 3) {
     ctx.save();
-    const auraRadius = spread + 16 + Math.sin(time * 8) * 4;
+    const auraRadius = spread + 18 + Math.sin(time * 9) * 4;
     const auraGrad = ctx.createRadialGradient(
       center.x,
       center.y,
-      spread * 0.3,
+      spread * 0.25,
       center.x,
       center.y,
       auraRadius
     );
-    if (magnetActive) {
+    if (powerBoostActive) {
+      auraGrad.addColorStop(0, "rgba(254, 240, 138, 0.12)");
+      auraGrad.addColorStop(0.65, "rgba(244, 63, 94, 0.42)");
+      auraGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+    } else if (magnetActive) {
       auraGrad.addColorStop(0, "rgba(250, 204, 21, 0.05)");
       auraGrad.addColorStop(0.7, "rgba(245, 158, 11, 0.35)");
       auraGrad.addColorStop(1, "rgba(219, 39, 119, 0)");

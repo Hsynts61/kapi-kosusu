@@ -66,6 +66,23 @@ export interface PowerUpItem {
   bobPhase: number;
 }
 
+export type MysteryRewardKind =
+  | "squad_burst"
+  | "power_boost"
+  | "gold_rain"
+  | "shield"
+  | "magnet"
+  | "double_squad";
+
+export interface MysteryBoxItem {
+  id: number;
+  z: number;
+  x: number;
+  reward: MysteryRewardKind;
+  collected: boolean;
+  bobPhase: number;
+}
+
 export interface MiniPatrol {
   id: number;
   z: number;
@@ -137,6 +154,7 @@ export interface LevelData {
   obstacles: Obstacle[];
   coins: CoinItem[];
   powerUps: PowerUpItem[];
+  mysteryBoxes: MysteryBoxItem[];
   patrols: MiniPatrol[];
   scenery: SceneryProp[];
   encounter: BossEncounter;
@@ -187,6 +205,7 @@ export interface HudSnapshot {
   bonusMultiplier: number;
   hasShield: boolean;
   magnetSeconds: number;
+  powerBoostSeconds: number;
   comboCount: number;
 }
 

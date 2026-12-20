@@ -46,6 +46,7 @@ export class GameEngine {
   // Power-ups & Combo state
   private hasShield = false;
   private magnetTimer = 0;
+  private powerBoostTimer = 0;
   private comboCount = 0;
 
   // Screen shake & clash effects
@@ -116,6 +117,7 @@ export class GameEngine {
     this.bonusMultiplier = 1;
     this.hasShield = false;
     this.magnetTimer = 0;
+    this.powerBoostTimer = 0;
     this.comboCount = 0;
     this.shakeTime = 0;
     this.clashPulse = 0;
@@ -332,6 +334,13 @@ export class GameEngine {
       this.magnetTimer = Math.max(0, this.magnetTimer - dt);
     }
 
+    if (
+      this.powerBoostTimer > 0 &&
+      (this.phase === "running" || this.phase === "clashing")
+    ) {
+      this.powerBoostTimer = Math.max(0, this.powerBoostTimer - dt);
+    }
+
     // Animate moving gates and obstacles
     for (const gate of this.level.gates) {
       if (gate.moving) {
@@ -421,6 +430,46 @@ export class GameEngine {
           this.particles.spawnText(pp.x, pp.y - 60, "ALTIN MIKNATISI!", "#fde047", 1.15);
         }
         this.score += 75;
+      }
+    }
+
+    // 2b. Check ? Mystery Boxes (Surprise Crates!)
+    for (const box of this.level.mysteryBoxes) {
+      if (box.collected) continue;
+      const dz = Math.abs(box.z - this.playerZ);
+      const dx = Math.abs(box.x - this.playerX);
+      const crowdRadius = Math.min(0.45, 0.2 + Math.sqrt(this.squadCount) * 0.025);
+      if (dz < 2.6 && dx < crowdRadius + 0.2) {
+        box.collected = true;
+        soundEngine.playGateMystery();
+        const bp = projectPoint(box.x, 0, this.width, this.height);
+        this.particles.spawnBurst(bp.x, bp.y - 25, "#facc15", 26, 240);
+        this.triggerShake(4, 0.12);
+        this.score += 110;
+
+        if (box.reward === "squad_burst") {
+          const bonus = 12 + Math.floor(this.level.levelNumber * 1.8);
+          this.squadCount = Math.min(999, this.squadCount + bonus);
+          this.particles.spawnText(bp.x, bp.y - 62, `SÜRPRİZ +${bonus} ASKER!`, "#38bdf8", 1.2);
+        } else if (box.reward === "power_boost") {
+          this.powerBoostTimer = 8.5;
+          this.particles.spawnBurst(bp.x, bp.y - 25, "#f43f5e", 18, 220);
+          this.particles.spawnText(bp.x, bp.y - 62, "2x GÜÇ PATLAMASI!", "#fb7185", 1.22);
+        } else if (box.reward === "gold_rain") {
+          const gold = 25 + this.level.levelNumber * 5;
+          this.runCoins += gold;
+          this.particles.spawnText(bp.x, bp.y - 62, `ALTIN YAĞMURU +${gold}!`, "#fde047", 1.2);
+        } else if (box.reward === "shield") {
+          this.hasShield = true;
+          this.particles.spawnText(bp.x, bp.y - 62, "SÜRPRİZ KALKAN!", "#7dd3fc", 1.18);
+        } else if (box.reward === "magnet") {
+          this.magnetTimer = 8;
+          this.particles.spawnText(bp.x, bp.y - 62, "SÜPER MIKNATIS!", "#fde047", 1.18);
+        } else if (box.reward === "double_squad") {
+          this.squadCount = Math.min(999, this.squadCount * 2);
+          this.particles.spawnConfetti(this.width, this.height, 30);
+          this.particles.spawnText(bp.x, bp.y - 66, "SÜPER KUTU x2 ORDU!", "#fde047", 1.3);
+        }
       }
     }
 
@@ -648,10 +697,12 @@ export class GameEngine {
 
       if (this.squadCount <= 0 || this.level.encounter.hp <= 0) break;
 
-      const damageToEnemy = this.config.unitPower;
+      const activePower =
+        this.config.unitPower * (this.powerBoostTimer > 0 ? 2 : 1);
+      const damageToEnemy = activePower;
       this.level.encounter.hp = Math.max(0, this.level.encounter.hp - damageToEnemy);
       this.squadCount = Math.max(0, this.squadCount - 1);
-      this.score += Math.round(18 * this.config.unitPower);
+      this.score += Math.round(18 * activePower);
       this.bossHitFlash = 0.06;
 
       soundEngine.playClashPop();
@@ -793,6 +844,7 @@ export class GameEngine {
       bonusMultiplier: this.bonusMultiplier,
       hasShield: this.hasShield,
       magnetSeconds: Math.ceil(this.magnetTimer),
+      powerBoostSeconds: Math.ceil(this.powerBoostTimer),
       comboCount: this.comboCount,
     });
   }
@@ -815,6 +867,7 @@ export class GameEngine {
       squadCount: this.squadCount,
       hasShield: this.hasShield,
       magnetActive: this.magnetTimer > 0,
+      powerBoostActive: this.powerBoostTimer > 0,
       comboCount: this.comboCount,
       clashPulse: this.clashPulse,
       bossHitFlash: this.bossHitFlash,

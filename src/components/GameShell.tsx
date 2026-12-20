@@ -107,6 +107,7 @@ export function GameShell() {
     bonusMultiplier: 1,
     hasShield: false,
     magnetSeconds: 0,
+    powerBoostSeconds: 0,
     comboCount: 0,
   });
 

@@ -137,6 +137,13 @@ export function GameHud({
             </div>
           )}
 
+          {hud.powerBoostSeconds > 0 && (
+            <div className="flex items-center gap-1 rounded-full bg-rose-500/90 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-amber-300/80">
+              <Flame className="h-3 w-3 text-amber-300" />
+              <span className="tabular-nums">2x GÜÇ {hud.powerBoostSeconds}s</span>
+            </div>
+          )}
+
           {hud.comboCount >= 2 && (
             <div className="flex items-center gap-0.5 rounded-full bg-emerald-500/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-emerald-200/70">
               <Zap className="h-3 w-3" />

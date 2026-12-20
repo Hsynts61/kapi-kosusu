@@ -7,6 +7,8 @@ import type {
   LevelData,
   LevelTheme,
   MiniPatrol,
+  MysteryBoxItem,
+  MysteryRewardKind,
   Obstacle,
   PowerUpItem,
   SceneryProp,
@@ -181,8 +183,18 @@ export function generateLevel(levelNumber: number): LevelData {
   const obstacles: Obstacle[] = [];
   const coins: CoinItem[] = [];
   const powerUps: PowerUpItem[] = [];
+  const mysteryBoxes: MysteryBoxItem[] = [];
   const patrols: MiniPatrol[] = [];
   const scenery: SceneryProp[] = [];
+
+  const mysteryPool: MysteryRewardKind[] = [
+    "squad_burst",
+    "power_boost",
+    "gold_rain",
+    "shield",
+    "magnet",
+    "double_squad",
+  ];
 
   let nextId = 1;
 
@@ -258,10 +270,24 @@ export function generateLevel(levelNumber: number): LevelData {
 
     const midZ = z + gateSpacing * 0.5;
     if (midZ < endZ + 8) {
-      // Spawn a Power-Up (Shield or Magnet) occasionally in an inviting lane
-      if (
+      // Spawn a ? Mystery Crate occasionally (guaranteed early in every level!)
+      if (gateIndex === 0 || (gateIndex > 1 && rng() < 0.34)) {
+        const rewardRoll = rng();
+        const reward: MysteryRewardKind =
+          rewardRoll < 0.1
+            ? "double_squad"
+            : mysteryPool[Math.floor(rng() * (mysteryPool.length - 1))];
+        mysteryBoxes.push({
+          id: nextId++,
+          z: z + gateSpacing * 0.28,
+          x: (rng() - 0.5) * 1.1,
+          reward,
+          collected: false,
+          bobPhase: rng() * Math.PI * 2,
+        });
+      } else if (
         (gateIndex === 1 && level === 1) ||
-        (gateIndex > 0 && rng() < 0.28)
+        (gateIndex > 0 && rng() < 0.26)
       ) {
         const puKind = rng() < 0.52 ? "shield" : "magnet";
         powerUps.push({
@@ -481,6 +507,7 @@ export function generateLevel(levelNumber: number): LevelData {
     obstacles,
     coins,
     powerUps,
+    mysteryBoxes,
     patrols,
     scenery,
     encounter,
