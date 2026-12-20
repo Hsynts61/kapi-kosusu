@@ -4,9 +4,16 @@ import type { GamePhase, HudSnapshot, RunSummary } from "../types";
 
 export interface MobControlConfig {
   levelNumber: number;
-  fireRate: number; // units per second
+  fireRate: number; // base units per second
   incomeMultiplier: number;
   unitPower: number;
+  cannonBarrels: 1 | 2;
+  cannonFireRateMult: number;
+  championChargeMult: number;
+  cannonBodyColor: string;
+  cannonAccentColor: string;
+  unitBodyColor: string;
+  unitHeadColor: string;
 }
 
 interface MobUnit {
@@ -71,6 +78,7 @@ export class MobControlEngine {
   private targetCannonX = 0.5;
   private fireAccumulator = 0;
   private championCharge = 0; // 0..100
+  private ultiCharge = 35; // 0..100
   private cannonRecoil = 0;
 
   // Entities
@@ -165,6 +173,7 @@ export class MobControlEngine {
     this.targetCannonX = 0.5;
     this.fireAccumulator = 0;
     this.championCharge = 35;
+    this.ultiCharge = 35;
     this.cannonRecoil = 0;
     this.units = [];
     this.nextUnitId = 1;
@@ -393,6 +402,61 @@ export class MobControlEngine {
     this.config = config;
   }
 
+  public triggerUltimate(): boolean {
+    if (this.ultiCharge < 100 || this.phase !== "running") return false;
+    this.ultiCharge = 0;
+    soundEngine.playExplosion();
+    soundEngine.playPowerUp();
+    this.triggerShake(13, 0.35);
+
+    // Air Strike: heavy bombardment across the entire arena!
+    const strikeDamage = Math.max(8, Math.round(12 * this.config.unitPower));
+    for (const u of this.units) {
+      if (u.team === "red" && u.hp > 0) {
+        u.hp = Math.max(0, u.hp - strikeDamage);
+        if (u.hp <= 0) {
+          this.defeatedEnemies++;
+          this.score += u.isChampion ? 180 : 12;
+          this.runCoins += u.isChampion ? 10 : 1;
+          this.particles.spawnBurst(
+            u.x * this.width,
+            u.y * this.height,
+            "#f97316",
+            6,
+            160
+          );
+        }
+      }
+    }
+
+    // Heavy strike on Kızıl Kale fortress
+    const fortDmg = Math.max(25, Math.round(this.fortressMaxHp * 0.18));
+    this.fortressHp = Math.max(0, this.fortressHp - fortDmg);
+    this.fortressHitFlash = 0.25;
+    this.score += 300;
+
+    for (let i = 0; i < 5; i++) {
+      this.particles.spawnExplosion(
+        this.width * (0.2 + i * 0.15),
+        this.height * (0.22 + (i % 2) * 0.2)
+      );
+    }
+    this.particles.spawnText(
+      this.width * 0.5,
+      this.height * 0.42,
+      "HAVA SALDIRISI!",
+      "#fde047",
+      1.35
+    );
+
+    if (this.fortressHp <= 0) {
+      this.finishRun(true);
+    } else {
+      this.emitHud(true);
+    }
+    return true;
+  }
+
   public startRun(): void {
     if (this.phase !== "ready") return;
     try {
@@ -576,17 +640,17 @@ export class MobControlEngine {
     return n;
   }
 
-  private spawnBlueUnit(isChampion: boolean): void {
+  private spawnBlueUnit(isChampion: boolean, xOffset = 0): void {
     if (!isChampion && this.countTeam("blue") >= MAX_BLUE_UNITS) return;
     const hp = isChampion
-      ? Math.round(18 * this.config.unitPower)
+      ? Math.round(20 * this.config.unitPower)
       : Math.max(1, Math.round(1.5 * this.config.unitPower));
     this.units.push({
       id: this.nextUnitId++,
       team: "blue",
-      x: this.cannonX + (Math.random() - 0.5) * 0.04,
+      x: Math.max(0.14, Math.min(0.86, this.cannonX + xOffset + (Math.random() - 0.5) * 0.03)),
       y: 0.84,
-      vx: (Math.random() - 0.5) * 0.03,
+      vx: (Math.random() - 0.5) * 0.025,
       vy: isChampion ? -0.17 : -0.23 - Math.random() * 0.03,
       hp,
       maxHp: hp,
@@ -684,22 +748,33 @@ export class MobControlEngine {
     }
     this.cannonX += (this.targetCannonX - this.cannonX) * Math.min(1, dt * 14);
 
-    // Continuous auto-fire from the blue cannon
-    this.fireAccumulator += dt * this.config.fireRate;
+    // Continuous auto-fire from the equipped cannon
+    const effectiveFireRate = this.config.fireRate * this.config.cannonFireRateMult;
+    this.fireAccumulator += dt * effectiveFireRate;
+    this.ultiCharge = Math.min(100, this.ultiCharge + dt * 5.8);
+
     while (this.fireAccumulator >= 1) {
       this.fireAccumulator -= 1;
-      this.spawnBlueUnit(false);
+      if (this.config.cannonBarrels === 2) {
+        this.spawnBlueUnit(false, -0.045);
+        this.spawnBlueUnit(false, 0.045);
+      } else {
+        this.spawnBlueUnit(false, 0);
+      }
       this.cannonRecoil = 1;
-      this.championCharge = Math.min(100, this.championCharge + 3.2);
+      this.championCharge = Math.min(
+        100,
+        this.championCharge + 3.2 * this.config.championChargeMult
+      );
 
       if (this.championCharge >= 100) {
         this.championCharge = 0;
-        this.spawnBlueUnit(true);
+        this.spawnBlueUnit(true, 0);
         soundEngine.playPowerUp();
         this.particles.spawnBurst(
           this.cannonX * this.width,
           0.83 * this.height,
-          "#38bdf8",
+          this.config.cannonAccentColor,
           18,
           180
         );
@@ -974,6 +1049,7 @@ export class MobControlEngine {
       magnetSeconds: 0,
       powerBoostSeconds: 0,
       comboCount: 0,
+      ultiCharge: Math.floor(this.ultiCharge),
     });
   }
 
@@ -1228,12 +1304,12 @@ export class MobControlEngine {
       ctx.fillText(label, px, by - 1);
     } else {
       // Standard bouncy mob unit
-      ctx.fillStyle = u.team === "blue" ? "#0284c7" : "#dc2626";
+      ctx.fillStyle = u.team === "blue" ? this.config.unitBodyColor : "#dc2626";
       ctx.beginPath();
       ctx.arc(px, py - bounce, u.radius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = u.team === "blue" ? "#7dd3fc" : "#fca5a5";
+      ctx.fillStyle = u.team === "blue" ? this.config.unitHeadColor : "#fca5a5";
       ctx.beginPath();
       ctx.arc(px - 2, py - bounce - 2, u.radius * 0.42, 0, Math.PI * 2);
       ctx.fill();
@@ -1249,28 +1325,46 @@ export class MobControlEngine {
     // Wheels
     ctx.fillStyle = "#1e293b";
     ctx.beginPath();
-    ctx.roundRect(cx - 32, cy - 6, 12, 22, 4);
-    ctx.roundRect(cx + 20, cy - 6, 12, 22, 4);
+    ctx.roundRect(cx - 34, cy - 6, 12, 22, 4);
+    ctx.roundRect(cx + 22, cy - 6, 12, 22, 4);
     ctx.fill();
 
-    // Cannon barrel
-    const barrelGrad = ctx.createLinearGradient(cx - 22, cy - 34, cx + 22, cy - 34);
-    barrelGrad.addColorStop(0, "#0369a1");
-    barrelGrad.addColorStop(0.5, "#38bdf8");
-    barrelGrad.addColorStop(1, "#0284c7");
-    ctx.fillStyle = barrelGrad;
-    ctx.beginPath();
-    ctx.roundRect(cx - 20, cy - 34, 40, 44, 12);
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "#e0f2fe";
-    ctx.stroke();
+    const barrelGrad = ctx.createLinearGradient(cx - 24, cy - 34, cx + 24, cy - 34);
+    barrelGrad.addColorStop(0, this.config.cannonBodyColor);
+    barrelGrad.addColorStop(0.5, this.config.cannonAccentColor);
+    barrelGrad.addColorStop(1, this.config.cannonBodyColor);
 
-    // Muzzle ring
-    ctx.fillStyle = "#0f172a";
-    ctx.beginPath();
-    ctx.roundRect(cx - 17, cy - 39, 34, 9, 4);
-    ctx.fill();
+    if (this.config.cannonBarrels === 2) {
+      // Twin-Barrel Cannon!
+      ctx.fillStyle = barrelGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - 24, cy - 35, 20, 44, 8);
+      ctx.roundRect(cx + 4, cy - 35, 20, 44, 8);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#f8fafc";
+      ctx.stroke();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.roundRect(cx - 22, cy - 40, 16, 8, 3);
+      ctx.roundRect(cx + 6, cy - 40, 16, 8, 3);
+      ctx.fill();
+    } else {
+      // Single Barrel Cannon
+      ctx.fillStyle = barrelGrad;
+      ctx.beginPath();
+      ctx.roundRect(cx - 20, cy - 34, 40, 44, 12);
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.stroke();
+
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.roundRect(cx - 17, cy - 39, 34, 9, 4);
+      ctx.fill();
+    }
 
     // Champion Charge Gauge below cannon
     const barW = 54;

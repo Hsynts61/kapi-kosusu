@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Flame } from "lucide-react";
 import { soundEngine } from "@/audio/soundEngine";
 import { GameEngine } from "@/game/engine";
 import {
@@ -9,24 +10,42 @@ import {
 } from "@/game/mobControl/mobEngine";
 import type { HudSnapshot, PlayerConfig, RunSummary } from "@/game/types";
 import {
+  countUnclaimedDailyRewards,
+  loadDailyState,
+  saveDailyState,
+  STREAK_REWARDS,
+  type DailyQuestItem,
+  type DailyState,
+} from "@/lib/quests";
+import {
   createDefaultProfile,
+  getCannonDef,
   getCannonFireRate,
   getIncomeMultiplier,
+  getSkinDef,
   getStartingSquadSize,
   getUnitPower,
   getUpgradeCost,
   sanitizeAvatar,
+  sanitizeCannon,
+  sanitizeCannonList,
+  sanitizeSkin,
+  sanitizeSkinList,
   sanitizeUsername,
   UPGRADE_DEFINITIONS,
   type AvatarId,
+  type CannonId,
   type GameMode,
   type PlayerProfile,
+  type SkinId,
   type UpgradeKey,
 } from "@/lib/types";
+import { ArsenalModal } from "./ArsenalModal";
 import { EndLevelModal } from "./EndLevelModal";
 import { GameHud } from "./GameHud";
 import { LeaderboardModal } from "./LeaderboardModal";
 import { ProfileModal } from "./ProfileModal";
+import { QuestsModal } from "./QuestsModal";
 import { StartOverlay } from "./StartOverlay";
 
 const STORAGE_PROFILE_KEY = "kapi_kosusu_profile_v1";
@@ -51,6 +70,10 @@ function loadLocalProfile(): PlayerProfile {
           ...createDefaultProfile(parsed.player_id),
           ...parsed,
           avatar: sanitizeAvatar(parsed.avatar),
+          equipped_cannon: sanitizeCannon(parsed.equipped_cannon),
+          unlocked_cannons: sanitizeCannonList(parsed.unlocked_cannons),
+          equipped_skin: sanitizeSkin(parsed.equipped_skin),
+          unlocked_skins: sanitizeSkinList(parsed.unlocked_skins),
         };
       }
     }
@@ -76,20 +99,32 @@ function saveLocalProfile(profile: PlayerProfile): void {
 }
 
 function buildRunnerConfig(profile: PlayerProfile): PlayerConfig {
+  const skin = getSkinDef(profile.equipped_skin);
   return {
     levelNumber: profile.current_level,
     startingSquad: getStartingSquadSize(profile.upgrade_squad),
-    incomeMultiplier: getIncomeMultiplier(profile.upgrade_income),
-    unitPower: getUnitPower(profile.upgrade_power),
+    incomeMultiplier: getIncomeMultiplier(profile.upgrade_income, profile.equipped_skin),
+    unitPower: getUnitPower(profile.upgrade_power, profile.equipped_skin),
+    unitBodyColor: skin.bodyColor,
+    unitHeadColor: skin.headColor,
   };
 }
 
 function buildCannonConfig(profile: PlayerProfile): MobControlConfig {
+  const cannon = getCannonDef(profile.equipped_cannon);
+  const skin = getSkinDef(profile.equipped_skin);
   return {
     levelNumber: profile.mob_level,
     fireRate: getCannonFireRate(profile.upgrade_squad),
-    incomeMultiplier: getIncomeMultiplier(profile.upgrade_income),
-    unitPower: getUnitPower(profile.upgrade_power),
+    incomeMultiplier: getIncomeMultiplier(profile.upgrade_income, profile.equipped_skin),
+    unitPower: getUnitPower(profile.upgrade_power, profile.equipped_skin),
+    cannonBarrels: cannon.barrels,
+    cannonFireRateMult: cannon.fireRateMult,
+    championChargeMult: cannon.championChargeMult,
+    cannonBodyColor: cannon.bodyColor,
+    cannonAccentColor: cannon.accentColor,
+    unitBodyColor: skin.bodyColor,
+    unitHeadColor: skin.headColor,
   };
 }
 
@@ -107,6 +142,17 @@ const INITIAL_SSR_PROFILE: PlayerProfile = {
   upgrade_power: 1,
   games_played: 0,
   total_wins: 0,
+  equipped_cannon: "classic",
+  unlocked_cannons: ["classic"],
+  equipped_skin: "blue",
+  unlocked_skins: ["blue"],
+};
+
+const INITIAL_SSR_DAILY: DailyState = {
+  dateKey: "2026-01-01",
+  streakDay: 1,
+  lastStreakClaimDate: "2026-01-01",
+  quests: [],
 };
 
 export function GameShell() {
@@ -119,6 +165,9 @@ export function GameShell() {
 
   const [profile, setProfile] = useState<PlayerProfile>(INITIAL_SSR_PROFILE);
   const profileRef = useRef<PlayerProfile>(profile);
+
+  const [daily, setDaily] = useState<DailyState>(INITIAL_SSR_DAILY);
+  const dailyRef = useRef<DailyState>(daily);
 
   const [hud, setHud] = useState<HudSnapshot>({
     phase: "ready",
@@ -137,12 +186,15 @@ export function GameShell() {
     magnetSeconds: 0,
     powerBoostSeconds: 0,
     comboCount: 0,
+    ultiCharge: 40,
   });
 
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [isNewHighScore, setIsNewHighScore] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [arsenalOpen, setArsenalOpen] = useState(false);
+  const [questsOpen, setQuestsOpen] = useState(false);
   const [muted, setMuted] = useState(false);
 
   const syncProfileToServer = useCallback(async (nextProfile: PlayerProfile) => {
@@ -167,12 +219,21 @@ export function GameShell() {
     [syncProfileToServer]
   );
 
-  // Hydrate profile from localStorage & Neon Postgres once on mount
+  const commitDaily = useCallback((next: DailyState) => {
+    dailyRef.current = next;
+    setDaily(next);
+    saveDailyState(next);
+  }, []);
+
+  // Hydrate profile, daily quests & Neon Postgres once on mount
   useEffect(() => {
     const initial = loadLocalProfile();
+    const initialDaily = loadDailyState();
     profileRef.current = initial;
+    dailyRef.current = initialDaily;
     queueMicrotask(() => {
       setProfile(initial);
+      setDaily(initialDaily);
       setMuted(soundEngine.isMuted());
     });
 
@@ -192,6 +253,19 @@ export function GameShell() {
 
         if (data.player) {
           const remote = data.player;
+          const mergedCannons = Array.from(
+            new Set([
+              ...initial.unlocked_cannons,
+              ...(remote.unlocked_cannons ?? ["classic"]),
+            ])
+          ) as CannonId[];
+          const mergedSkins = Array.from(
+            new Set([
+              ...initial.unlocked_skins,
+              ...(remote.unlocked_skins ?? ["blue"]),
+            ])
+          ) as SkinId[];
+
           const merged: PlayerProfile = {
             ...initial,
             username: remote.username || initial.username,
@@ -206,6 +280,10 @@ export function GameShell() {
             upgrade_power: Math.max(initial.upgrade_power, remote.upgrade_power),
             games_played: Math.max(initial.games_played, remote.games_played ?? 0),
             total_wins: Math.max(initial.total_wins, remote.total_wins ?? 0),
+            equipped_cannon: sanitizeCannon(remote.equipped_cannon || initial.equipped_cannon),
+            unlocked_cannons: mergedCannons,
+            equipped_skin: sanitizeSkin(remote.equipped_skin || initial.equipped_skin),
+            unlocked_skins: mergedSkins,
           };
           profileRef.current = merged;
           setProfile(merged);
@@ -260,6 +338,22 @@ export function GameShell() {
         updated_at: new Date().toISOString(),
       };
       commitProfile(updated);
+
+      // Update Daily Quests progress!
+      const curDaily = dailyRef.current;
+      const nextQuests = curDaily.quests.map((q) => {
+        if (q.id === "win_any" && summary.won) {
+          return { ...q, progress: Math.min(q.target, q.progress + 1) };
+        }
+        if (q.id === "win_cannon" && isCannon && summary.won) {
+          return { ...q, progress: Math.min(q.target, q.progress + 1) };
+        }
+        if (q.id === "high_score") {
+          return { ...q, progress: Math.max(q.progress, Math.min(q.target, summary.score)) };
+        }
+        return q;
+      });
+      commitDaily({ ...curDaily, quests: nextQuests });
     };
 
     if (mode === "runner") {
@@ -289,7 +383,7 @@ export function GameShell() {
         cannonEngineRef.current = null;
       };
     }
-  }, [mode, commitProfile]);
+  }, [mode, commitProfile, commitDaily]);
 
   const handleBuyUpgrade = useCallback(
     (key: UpgradeKey) => {
@@ -315,6 +409,119 @@ export function GameShell() {
     },
     [commitProfile]
   );
+
+  const handleSelectOrBuyCannon = useCallback(
+    (id: CannonId) => {
+      const def = getCannonDef(id);
+      const cur = profileRef.current;
+      const owned = cur.unlocked_cannons.includes(id);
+
+      if (!owned) {
+        if (cur.coins < def.cost) return;
+        soundEngine.playUpgrade();
+        const updated: PlayerProfile = {
+          ...cur,
+          coins: cur.coins - def.cost,
+          unlocked_cannons: [...cur.unlocked_cannons, id],
+          equipped_cannon: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
+      } else {
+        soundEngine.playClick();
+        const updated: PlayerProfile = {
+          ...cur,
+          equipped_cannon: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
+      }
+    },
+    [commitProfile]
+  );
+
+  const handleSelectOrBuySkin = useCallback(
+    (id: SkinId) => {
+      const def = getSkinDef(id);
+      const cur = profileRef.current;
+      const owned = cur.unlocked_skins.includes(id);
+
+      if (!owned) {
+        if (cur.coins < def.cost) return;
+        soundEngine.playUpgrade();
+        const updated: PlayerProfile = {
+          ...cur,
+          coins: cur.coins - def.cost,
+          unlocked_skins: [...cur.unlocked_skins, id],
+          equipped_skin: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(updated));
+        cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
+      } else {
+        soundEngine.playClick();
+        const updated: PlayerProfile = {
+          ...cur,
+          equipped_skin: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(updated));
+        cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
+      }
+    },
+    [commitProfile]
+  );
+
+  const handleClaimStreak = useCallback(() => {
+    const curDaily = dailyRef.current;
+    if (curDaily.lastStreakClaimDate === curDaily.dateKey) return;
+    const reward = STREAK_REWARDS[Math.max(0, Math.min(6, curDaily.streakDay - 1))];
+    soundEngine.playVictory();
+    commitDaily({
+      ...curDaily,
+      lastStreakClaimDate: curDaily.dateKey,
+    });
+    const cur = profileRef.current;
+    commitProfile({
+      ...cur,
+      coins: cur.coins + reward,
+      updated_at: new Date().toISOString(),
+    });
+  }, [commitDaily, commitProfile]);
+
+  const handleClaimQuest = useCallback(
+    (questId: DailyQuestItem["id"]) => {
+      const curDaily = dailyRef.current;
+      const target = curDaily.quests.find((q) => q.id === questId);
+      if (!target || target.claimed || target.progress < target.target) return;
+
+      soundEngine.playUpgrade();
+      const nextQuests = curDaily.quests.map((q) =>
+        q.id === questId ? { ...q, claimed: true } : q
+      );
+      commitDaily({ ...curDaily, quests: nextQuests });
+
+      const cur = profileRef.current;
+      commitProfile({
+        ...cur,
+        coins: cur.coins + target.reward,
+        updated_at: new Date().toISOString(),
+      });
+    },
+    [commitDaily, commitProfile]
+  );
+
+  const handleTriggerUlti = useCallback(() => {
+    if (modeRef.current === "runner") {
+      runnerEngineRef.current?.triggerUltimate();
+    } else {
+      cannonEngineRef.current?.triggerUltimate();
+    }
+  }, []);
 
   const handleContinueAfterRun = useCallback(() => {
     soundEngine.playClick();
@@ -369,6 +576,10 @@ export function GameShell() {
     [syncProfileToServer]
   );
 
+  const unclaimedRewards = countUnclaimedDailyRewards(daily);
+  const showUltiButton = hud.phase === "running" || hud.phase === "clashing";
+  const ultiReady = hud.ultiCharge >= 100;
+
   return (
     <main className="relative flex h-dvh w-screen items-center justify-center overflow-hidden bg-slate-950 select-none">
       {/* Subtle Desktop Ambient Glow */}
@@ -409,17 +620,61 @@ export function GameShell() {
           }}
         />
 
-        {/* Instant Start Overlay with Mode Switcher */}
+        {/* Single-Thumb Ultimate Ability Button (Bottom Right during active play) */}
+        {showUltiButton && (
+          <button
+            id="btn-ulti"
+            type="button"
+            disabled={!ultiReady}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTriggerUlti();
+            }}
+            onTouchStart={(e) => {
+              e.stopPropagation();
+              if (ultiReady) handleTriggerUlti();
+            }}
+            className={`absolute bottom-6 right-4 z-20 flex h-16 w-16 flex-col items-center justify-center rounded-full shadow-2xl transition-all active:scale-90 ${
+              ultiReady
+                ? "animate-bounce bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white ring-4 ring-amber-200/90"
+                : "bg-slate-900/75 text-slate-300 ring-2 ring-white/25 backdrop-blur-md"
+            }`}
+          >
+            <Flame
+              className={`h-6 w-6 ${
+                ultiReady ? "text-yellow-100" : "text-slate-400"
+              }`}
+            />
+            <span className="text-[10px] font-black leading-none">
+              {ultiReady
+                ? mode === "runner"
+                  ? "METEOR!"
+                  : "SALDIRI!"
+                : `${hud.ultiCharge}%`}
+            </span>
+          </button>
+        )}
+
+        {/* Instant Start Overlay with Mode Switcher, Arsenal & Quests */}
         {hud.phase === "ready" && (
           <StartOverlay
             profile={profile}
             mode={mode}
+            unclaimedRewards={unclaimedRewards}
             onSelectMode={handleSelectMode}
             onBuyUpgrade={handleBuyUpgrade}
             onStart={handleStartActiveEngine}
             onOpenProfile={() => {
               soundEngine.playClick();
               setProfileOpen(true);
+            }}
+            onOpenArsenal={() => {
+              soundEngine.playClick();
+              setArsenalOpen(true);
+            }}
+            onOpenQuests={() => {
+              soundEngine.playClick();
+              setQuestsOpen(true);
             }}
           />
         )}
@@ -436,6 +691,32 @@ export function GameShell() {
               soundEngine.playClick();
               setLeaderboardOpen(true);
             }}
+          />
+        )}
+
+        {/* Arsenal Modal (Special Cannons & Unit Skins) */}
+        {arsenalOpen && (
+          <ArsenalModal
+            profile={profile}
+            onClose={() => {
+              soundEngine.playClick();
+              setArsenalOpen(false);
+            }}
+            onSelectOrBuyCannon={handleSelectOrBuyCannon}
+            onSelectOrBuySkin={handleSelectOrBuySkin}
+          />
+        )}
+
+        {/* Daily Quests & 7-Day Streak Modal */}
+        {questsOpen && (
+          <QuestsModal
+            daily={daily}
+            onClose={() => {
+              soundEngine.playClick();
+              setQuestsOpen(false);
+            }}
+            onClaimStreak={handleClaimStreak}
+            onClaimQuest={handleClaimQuest}
           />
         )}
 

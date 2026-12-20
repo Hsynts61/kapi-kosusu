@@ -1,6 +1,140 @@
 export type GameMode = "runner" | "cannon";
 export type UpgradeKey = "squad" | "income" | "power";
 
+export type CannonId = "classic" | "twin" | "rapid" | "titan";
+export type SkinId = "blue" | "fire" | "gold" | "neon";
+
+export interface CannonDefinition {
+  id: CannonId;
+  name: string;
+  desc: string;
+  perkLabel: string;
+  cost: number;
+  barrels: 1 | 2;
+  fireRateMult: number;
+  championChargeMult: number;
+  bodyColor: string;
+  accentColor: string;
+}
+
+export const CANNON_DEFINITIONS: CannonDefinition[] = [
+  {
+    id: "classic",
+    name: "Standart Top",
+    desc: "Dengeli ve güvenilir tek namlu atış.",
+    perkLabel: "Dengeli Atış",
+    cost: 0,
+    barrels: 1,
+    fireRateMult: 1,
+    championChargeMult: 1,
+    bodyColor: "#0284c7",
+    accentColor: "#38bdf8",
+  },
+  {
+    id: "twin",
+    name: "Çift Namlu Top",
+    desc: "Aynı anda 2 paralel şeritten asker fırlatır!",
+    perkLabel: "2x Paralel Namlu",
+    cost: 350,
+    barrels: 2,
+    fireRateMult: 0.72,
+    championChargeMult: 1.15,
+    bodyColor: "#7c3aed",
+    accentColor: "#c084fc",
+  },
+  {
+    id: "rapid",
+    name: "Hızlı Tarama",
+    desc: "Seri atışla çarpan kapılarını doldurur.",
+    perkLabel: "+%35 Atış Hızı",
+    cost: 750,
+    barrels: 1,
+    fireRateMult: 1.35,
+    championChargeMult: 1.1,
+    bodyColor: "#ea580c",
+    accentColor: "#fb923c",
+  },
+  {
+    id: "titan",
+    name: "Şampiyon Topu",
+    desc: "Dev Şampiyon barını 2 kat hızlı doldurur!",
+    perkLabel: "2x Dev Şampiyon",
+    cost: 1400,
+    barrels: 2,
+    fireRateMult: 0.85,
+    championChargeMult: 2.0,
+    bodyColor: "#b45309",
+    accentColor: "#facc15",
+  },
+];
+
+export interface SkinDefinition {
+  id: SkinId;
+  name: string;
+  desc: string;
+  perkLabel: string;
+  cost: number;
+  bodyColor: string;
+  headColor: string;
+  powerMult: number;
+  goldMult: number;
+}
+
+export const SKIN_DEFINITIONS: SkinDefinition[] = [
+  {
+    id: "blue",
+    name: "Mavi Lejyon",
+    desc: "Klasik gök mavisi savaşçılar.",
+    perkLabel: "Klasik Görünüm",
+    cost: 0,
+    bodyColor: "#0284c7",
+    headColor: "#38bdf8",
+    powerMult: 1,
+    goldMult: 1,
+  },
+  {
+    id: "fire",
+    name: "Ateş Lejyonu",
+    desc: "Kızgın zırhıyla Boss ve kaleye ek hasar vurur.",
+    perkLabel: "+%15 Birim Gücü",
+    cost: 400,
+    bodyColor: "#ea580c",
+    headColor: "#fbbf24",
+    powerMult: 1.15,
+    goldMult: 1,
+  },
+  {
+    id: "gold",
+    name: "Altın Muhafız",
+    desc: "Her bölümden ekstra hazine çıkarır.",
+    perkLabel: "+%20 Altın Kazancı",
+    cost: 850,
+    bodyColor: "#ca8a04",
+    headColor: "#fef08a",
+    powerMult: 1.05,
+    goldMult: 1.2,
+  },
+  {
+    id: "neon",
+    name: "Siber Neon",
+    desc: "Zümrüt-neon elit birlik: hem güç hem altın!",
+    perkLabel: "+%15 Güç & +%15 Altın",
+    cost: 1500,
+    bodyColor: "#0d9488",
+    headColor: "#2dd4bf",
+    powerMult: 1.15,
+    goldMult: 1.15,
+  },
+];
+
+export function getCannonDef(id?: string): CannonDefinition {
+  return CANNON_DEFINITIONS.find((c) => c.id === id) ?? CANNON_DEFINITIONS[0];
+}
+
+export function getSkinDef(id?: string): SkinDefinition {
+  return SKIN_DEFINITIONS.find((s) => s.id === id) ?? SKIN_DEFINITIONS[0];
+}
+
 export type AvatarId =
   | "helmet"
   | "crown"
@@ -47,6 +181,10 @@ export interface PlayerProfile {
   upgrade_power: number;
   games_played: number;
   total_wins: number;
+  equipped_cannon: CannonId;
+  unlocked_cannons: CannonId[];
+  equipped_skin: SkinId;
+  unlocked_skins: SkinId[];
   updated_at?: string;
 }
 
@@ -108,22 +246,25 @@ export function getStartingSquadSize(upgradeSquad: number): number {
 }
 
 export function getCannonFireRate(upgradeSquad: number): number {
-  // Shots per second for Mob Control cannon (starts at 5.5/s, scales smoothly)
   return Number(Math.min(18, 5.5 + (Math.max(1, upgradeSquad) - 1) * 0.9).toFixed(2));
 }
 
-export function getIncomeMultiplier(upgradeIncome: number): number {
-  return Number((1 + (Math.max(1, upgradeIncome) - 1) * 0.25).toFixed(2));
+export function getIncomeMultiplier(upgradeIncome: number, skinId?: SkinId): number {
+  const base = 1 + (Math.max(1, upgradeIncome) - 1) * 0.25;
+  const skinMult = getSkinDef(skinId).goldMult;
+  return Number((base * skinMult).toFixed(2));
 }
 
-export function getUnitPower(upgradePower: number): number {
-  return Number((1 + (Math.max(1, upgradePower) - 1) * 0.22).toFixed(2));
+export function getUnitPower(upgradePower: number, skinId?: SkinId): number {
+  const base = 1 + (Math.max(1, upgradePower) - 1) * 0.22;
+  const skinMult = getSkinDef(skinId).powerMult;
+  return Number((base * skinMult).toFixed(2));
 }
 
 export interface CommanderRank {
   title: string;
   tier: number;
-  progress: number; // 0..1 to next rank
+  progress: number;
   nextXp: number;
   currentXp: number;
 }
@@ -222,6 +363,10 @@ export function createDefaultProfile(playerId: string): PlayerProfile {
     upgrade_power: 1,
     games_played: 0,
     total_wins: 0,
+    equipped_cannon: "classic",
+    unlocked_cannons: ["classic"],
+    equipped_skin: "blue",
+    unlocked_skins: ["blue"],
     updated_at: new Date().toISOString(),
   };
 }
@@ -239,6 +384,46 @@ export function sanitizeAvatar(raw: unknown): AvatarId {
   return "helmet";
 }
 
+export function sanitizeCannon(raw: unknown): CannonId {
+  if (typeof raw === "string" && CANNON_DEFINITIONS.some((c) => c.id === raw)) {
+    return raw as CannonId;
+  }
+  return "classic";
+}
+
+export function sanitizeSkin(raw: unknown): SkinId {
+  if (typeof raw === "string" && SKIN_DEFINITIONS.some((s) => s.id === raw)) {
+    return raw as SkinId;
+  }
+  return "blue";
+}
+
+export function sanitizeCannonList(raw: unknown): CannonId[] {
+  const set = new Set<CannonId>(["classic"]);
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+    ? raw.split(",")
+    : [];
+  for (const item of list) {
+    set.add(sanitizeCannon(item));
+  }
+  return Array.from(set);
+}
+
+export function sanitizeSkinList(raw: unknown): SkinId[] {
+  const set = new Set<SkinId>(["blue"]);
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+    ? raw.split(",")
+    : [];
+  for (const item of list) {
+    set.add(sanitizeSkin(item));
+  }
+  return Array.from(set);
+}
+
 export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProfile | null {
   if (!input.player_id || typeof input.player_id !== "string") return null;
   const playerId = input.player_id.trim().slice(0, 64);
@@ -249,6 +434,14 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     if (!Number.isFinite(n)) return fallback;
     return Math.min(max, Math.max(min, n));
   };
+
+  const unlockedCannons = sanitizeCannonList(input.unlocked_cannons);
+  const equippedCannon = sanitizeCannon(input.equipped_cannon);
+  if (!unlockedCannons.includes(equippedCannon)) unlockedCannons.push(equippedCannon);
+
+  const unlockedSkins = sanitizeSkinList(input.unlocked_skins);
+  const equippedSkin = sanitizeSkin(input.equipped_skin);
+  if (!unlockedSkins.includes(equippedSkin)) unlockedSkins.push(equippedSkin);
 
   return {
     player_id: playerId,
@@ -264,6 +457,10 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     upgrade_power: clampInt(input.upgrade_power, 1, 200, 1),
     games_played: clampInt(input.games_played, 0, 999_999, 0),
     total_wins: clampInt(input.total_wins, 0, 999_999, 0),
+    equipped_cannon: equippedCannon,
+    unlocked_cannons: unlockedCannons,
+    equipped_skin: equippedSkin,
+    unlocked_skins: unlockedSkins,
     updated_at: new Date().toISOString(),
   };
 }

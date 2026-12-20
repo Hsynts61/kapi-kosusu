@@ -1,6 +1,13 @@
 "use client";
 
-import { Crosshair, Footprints, Hand, MoveHorizontal } from "lucide-react";
+import {
+  Crosshair,
+  Footprints,
+  Gift,
+  Hand,
+  MoveHorizontal,
+  Sparkles,
+} from "lucide-react";
 import {
   getCommanderRank,
   type GameMode,
@@ -12,25 +19,31 @@ import { UpgradeShop } from "./UpgradeShop";
 interface StartOverlayProps {
   profile: PlayerProfile;
   mode: GameMode;
+  unclaimedRewards: number;
   onSelectMode: (mode: GameMode) => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
   onStart: () => void;
   onOpenProfile: () => void;
+  onOpenArsenal: () => void;
+  onOpenQuests: () => void;
 }
 
 export function StartOverlay({
   profile,
   mode,
+  unclaimedRewards,
   onSelectMode,
   onBuyUpgrade,
   onStart,
   onOpenProfile,
+  onOpenArsenal,
+  onOpenQuests,
 }: StartOverlayProps) {
   const rank = getCommanderRank(profile);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-20">
-      {/* Compact Brand Title + Mode Switcher */}
+      {/* Compact Brand Title + Mode Switcher + Quick Action Pills */}
       <div className="flex flex-col items-center text-center">
         <h1 className="text-2xl font-black tracking-tight text-white drop-shadow-[0_4px_0_rgba(15,23,42,0.85)] sm:text-3xl">
           {mode === "runner" ? "KAPI KOŞUSU" : "ORDU TOPU"}
@@ -42,7 +55,7 @@ export function StartOverlay({
         </p>
 
         {/* Sleek 2-Mode Switcher Pill */}
-        <div className="pointer-events-auto mt-2.5 grid w-full max-w-[270px] grid-cols-2 gap-1 rounded-2xl bg-slate-950/75 p-1 shadow-xl ring-1 ring-white/20 backdrop-blur-md">
+        <div className="pointer-events-auto mt-2 grid w-full max-w-[270px] grid-cols-2 gap-1 rounded-2xl bg-slate-950/75 p-1 shadow-xl ring-1 ring-white/20 backdrop-blur-md">
           <button
             id="btn-mode-runner"
             type="button"
@@ -77,9 +90,43 @@ export function StartOverlay({
             <span>Ordu Topu</span>
           </button>
         </div>
+
+        {/* Arsenal & Daily Quests Quick Pills */}
+        <div className="pointer-events-auto mt-2 flex items-center gap-2">
+          <button
+            id="btn-open-arsenal"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenArsenal();
+            }}
+            className="flex items-center gap-1.5 rounded-full bg-slate-900/80 px-3.5 py-1.5 text-xs font-black text-amber-300 shadow-lg ring-1 ring-amber-400/40 backdrop-blur-md transition active:scale-95 hover:bg-slate-800"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Arsenal</span>
+          </button>
+
+          <button
+            id="btn-open-quests"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenQuests();
+            }}
+            className="relative flex items-center gap-1.5 rounded-full bg-slate-900/80 px-3.5 py-1.5 text-xs font-black text-emerald-300 shadow-lg ring-1 ring-emerald-400/40 backdrop-blur-md transition active:scale-95 hover:bg-slate-800"
+          >
+            <Gift className="h-3.5 w-3.5" />
+            <span>Görevler</span>
+            {unclaimedRewards > 0 && (
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow">
+                {unclaimedRewards}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Sliding Hand Prompt — tappable or draggable to immediately start */}
+      {/* Sliding Hand Prompt */}
       <div className="flex flex-col items-center justify-center">
         <button
           id="btn-start-drag-prompt"
@@ -108,7 +155,7 @@ export function StartOverlay({
         </button>
       </div>
 
-      {/* Bottom Permanent Upgrade Shop (interactive) */}
+      {/* Bottom Permanent Upgrade Shop */}
       <div className="pointer-events-auto flex flex-col gap-1.5">
         <div className="flex items-center justify-between px-1 text-[11px] font-bold text-white drop-shadow">
           <span>Kalıcı Yükseltmeler</span>

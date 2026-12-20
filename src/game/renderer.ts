@@ -29,6 +29,8 @@ export interface RenderState {
   magnetActive: boolean;
   powerBoostActive: boolean;
   comboCount: number;
+  unitBodyColor: string;
+  unitHeadColor: string;
   clashPulse: number;
   bossHitFlash: number;
   shakeX: number;
@@ -343,7 +345,9 @@ export function renderGame(
           state.hasShield,
           state.magnetActive,
           state.powerBoostActive,
-          state.comboCount
+          state.comboCount,
+          state.unitBodyColor,
+          state.unitHeadColor
         ),
     });
   }
@@ -1064,7 +1068,9 @@ function drawPlayerCrowd(
   hasShield: boolean,
   magnetActive: boolean,
   powerBoostActive: boolean,
-  comboCount: number
+  comboCount: number,
+  unitBodyColor: string,
+  unitHeadColor: string
 ) {
   const center = projectPoint(playerX, 0, width, height);
   const visibleCount = Math.min(110, Math.max(1, squadCount));
@@ -1121,10 +1127,8 @@ function drawPlayerCrowd(
   }
 
   units.sort((a, b) => a.y - b.y);
-  const bodyCol = comboCount >= 3 ? "#0ea5e9" : "#0284c7";
-  const headCol = comboCount >= 3 ? "#7dd3fc" : "#38bdf8";
   for (const u of units) {
-    drawUnit(ctx, u.x, u.y, u.scale, bodyCol, headCol, u.bounce, playerLean);
+    drawUnit(ctx, u.x, u.y, u.scale, unitBodyColor, unitHeadColor, u.bounce, playerLean);
   }
 
   // Translucent Protective Shield Dome when Shield Power-Up is active

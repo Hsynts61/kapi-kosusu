@@ -207,6 +207,7 @@ export interface HudSnapshot {
   magnetSeconds: number;
   powerBoostSeconds: number;
   comboCount: number;
+  ultiCharge: number; // 0 to 100
 }
 
 export interface RunSummary {
@@ -227,4 +228,6 @@ export interface PlayerConfig {
   startingSquad: number;
   incomeMultiplier: number;
   unitPower: number;
+  unitBodyColor: string;
+  unitHeadColor: string;
 }

@@ -2,9 +2,38 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensurePlayersTable, isDatabaseConfigured } from "@/lib/db";
 import {
   sanitizeAvatar,
+  sanitizeCannon,
+  sanitizeCannonList,
   sanitizePlayerPayload,
+  sanitizeSkin,
+  sanitizeSkinList,
   type PlayerProfile,
 } from "@/lib/types";
+
+function mapRowToProfile(row: Record<string, unknown>): PlayerProfile {
+  return {
+    player_id: String(row.player_id),
+    username: String(row.username),
+    avatar: sanitizeAvatar(row.avatar),
+    current_level: Number(row.current_level),
+    mob_level: Number(row.mob_level ?? 1),
+    coins: Number(row.coins),
+    high_score: Number(row.high_score),
+    mob_high_score: Number(row.mob_high_score ?? 0),
+    upgrade_squad: Number(row.upgrade_squad),
+    upgrade_income: Number(row.upgrade_income),
+    upgrade_power: Number(row.upgrade_power),
+    games_played: Number(row.games_played ?? 0),
+    total_wins: Number(row.total_wins ?? 0),
+    equipped_cannon: sanitizeCannon(row.equipped_cannon),
+    unlocked_cannons: sanitizeCannonList(row.unlocked_cannons),
+    equipped_skin: sanitizeSkin(row.equipped_skin),
+    unlocked_skins: sanitizeSkinList(row.unlocked_skins),
+    updated_at: row.updated_at
+      ? new Date(row.updated_at as string).toISOString()
+      : undefined,
+  };
+}
 
 export async function GET(request: NextRequest) {
   const playerId = request.nextUrl.searchParams.get("player_id")?.trim();
@@ -44,37 +73,22 @@ export async function GET(request: NextRequest) {
         upgrade_power,
         games_played,
         total_wins,
+        equipped_cannon,
+        unlocked_cannons,
+        equipped_skin,
+        unlocked_skins,
         updated_at
       FROM players
       WHERE player_id = ${playerId}
       LIMIT 1
     `;
 
-    const row = rows[0];
+    const row = rows[0] as Record<string, unknown> | undefined;
     if (!row) {
       return NextResponse.json({ player: null, storage: "neon" });
     }
 
-    const player: PlayerProfile = {
-      player_id: String(row.player_id),
-      username: String(row.username),
-      avatar: sanitizeAvatar(row.avatar),
-      current_level: Number(row.current_level),
-      mob_level: Number(row.mob_level ?? 1),
-      coins: Number(row.coins),
-      high_score: Number(row.high_score),
-      mob_high_score: Number(row.mob_high_score ?? 0),
-      upgrade_squad: Number(row.upgrade_squad),
-      upgrade_income: Number(row.upgrade_income),
-      upgrade_power: Number(row.upgrade_power),
-      games_played: Number(row.games_played ?? 0),
-      total_wins: Number(row.total_wins ?? 0),
-      updated_at: row.updated_at
-        ? new Date(row.updated_at as string).toISOString()
-        : undefined,
-    };
-
-    return NextResponse.json({ player, storage: "neon" });
+    return NextResponse.json({ player: mapRowToProfile(row), storage: "neon" });
   } catch (error) {
     console.error("[GET /api/player] Veritabanı hatası, yerel moda dönülüyor:", error);
     return NextResponse.json({
@@ -122,6 +136,9 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const cannonsCsv = sanitized.unlocked_cannons.join(",");
+    const skinsCsv = sanitized.unlocked_skins.join(",");
+
     const rows = await sql`
       INSERT INTO players (
         player_id,
@@ -137,6 +154,10 @@ export async function POST(request: NextRequest) {
         upgrade_power,
         games_played,
         total_wins,
+        equipped_cannon,
+        unlocked_cannons,
+        equipped_skin,
+        unlocked_skins,
         updated_at
       )
       VALUES (
@@ -153,6 +174,10 @@ export async function POST(request: NextRequest) {
         ${sanitized.upgrade_power},
         ${sanitized.games_played},
         ${sanitized.total_wins},
+        ${sanitized.equipped_cannon},
+        ${cannonsCsv},
+        ${sanitized.equipped_skin},
+        ${skinsCsv},
         NOW()
       )
       ON CONFLICT (player_id) DO UPDATE SET
@@ -168,6 +193,10 @@ export async function POST(request: NextRequest) {
         upgrade_power = GREATEST(players.upgrade_power, EXCLUDED.upgrade_power),
         games_played = GREATEST(players.games_played, EXCLUDED.games_played),
         total_wins = GREATEST(players.total_wins, EXCLUDED.total_wins),
+        equipped_cannon = EXCLUDED.equipped_cannon,
+        unlocked_cannons = EXCLUDED.unlocked_cannons,
+        equipped_skin = EXCLUDED.equipped_skin,
+        unlocked_skins = EXCLUDED.unlocked_skins,
         updated_at = NOW()
       RETURNING
         player_id,
@@ -183,32 +212,17 @@ export async function POST(request: NextRequest) {
         upgrade_power,
         games_played,
         total_wins,
+        equipped_cannon,
+        unlocked_cannons,
+        equipped_skin,
+        unlocked_skins,
         updated_at
     `;
 
-    const row = rows[0];
-    const saved: PlayerProfile = {
-      player_id: String(row.player_id),
-      username: String(row.username),
-      avatar: sanitizeAvatar(row.avatar),
-      current_level: Number(row.current_level),
-      mob_level: Number(row.mob_level ?? 1),
-      coins: Number(row.coins),
-      high_score: Number(row.high_score),
-      mob_high_score: Number(row.mob_high_score ?? 0),
-      upgrade_squad: Number(row.upgrade_squad),
-      upgrade_income: Number(row.upgrade_income),
-      upgrade_power: Number(row.upgrade_power),
-      games_played: Number(row.games_played ?? 0),
-      total_wins: Number(row.total_wins ?? 0),
-      updated_at: row.updated_at
-        ? new Date(row.updated_at as string).toISOString()
-        : undefined,
-    };
-
+    const row = rows[0] as Record<string, unknown>;
     return NextResponse.json({
       ok: true,
-      player: saved,
+      player: mapRowToProfile(row),
       storage: "neon",
     });
   } catch (error) {

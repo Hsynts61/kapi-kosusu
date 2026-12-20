@@ -34,15 +34,22 @@ export async function ensurePlayersTable(): Promise<NeonQueryFunction<false, fal
           upgrade_power INTEGER NOT NULL DEFAULT 1,
           games_played INTEGER NOT NULL DEFAULT 0,
           total_wins INTEGER NOT NULL DEFAULT 0,
+          equipped_cannon TEXT NOT NULL DEFAULT 'classic',
+          unlocked_cannons TEXT NOT NULL DEFAULT 'classic',
+          equipped_skin TEXT NOT NULL DEFAULT 'blue',
+          unlocked_skins TEXT NOT NULL DEFAULT 'blue',
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
-      // Safe migrations for already-existing production tables
       await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS avatar TEXT NOT NULL DEFAULT 'helmet'`;
       await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS mob_level INTEGER NOT NULL DEFAULT 1`;
       await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS mob_high_score INTEGER NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS games_played INTEGER NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS total_wins INTEGER NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS equipped_cannon TEXT NOT NULL DEFAULT 'classic'`;
+      await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS unlocked_cannons TEXT NOT NULL DEFAULT 'classic'`;
+      await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS equipped_skin TEXT NOT NULL DEFAULT 'blue'`;
+      await sql`ALTER TABLE players ADD COLUMN IF NOT EXISTS unlocked_skins TEXT NOT NULL DEFAULT 'blue'`;
 
       await sql`
         CREATE INDEX IF NOT EXISTS idx_players_leaderboard

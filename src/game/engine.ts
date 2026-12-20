@@ -48,6 +48,7 @@ export class GameEngine {
   private magnetTimer = 0;
   private powerBoostTimer = 0;
   private comboCount = 0;
+  private ultiCharge = 40; // starts partially charged so player experiences Ulti quickly
 
   // Screen shake & clash effects
   private shakeTime = 0;
@@ -119,6 +120,7 @@ export class GameEngine {
     this.magnetTimer = 0;
     this.powerBoostTimer = 0;
     this.comboCount = 0;
+    this.ultiCharge = 40;
     this.shakeTime = 0;
     this.clashPulse = 0;
     this.clashAccumulator = 0;
@@ -133,6 +135,68 @@ export class GameEngine {
       this.squadCount = config.startingSquad;
       this.emitHud(true);
     }
+  }
+
+  public triggerUltimate(): boolean {
+    if (this.ultiCharge < 100) return false;
+    if (this.phase !== "running" && this.phase !== "clashing") return false;
+
+    this.ultiCharge = 0;
+    soundEngine.playExplosion();
+    soundEngine.playPowerUp();
+    this.triggerShake(13, 0.35);
+
+    // Meteor Shower: smash upcoming obstacles & patrols within 55 units ahead!
+    for (const obs of this.level.obstacles) {
+      const dz = obs.z - this.playerZ;
+      if (dz >= -2 && dz <= 58 && !obs.triggered) {
+        obs.triggered = true;
+        obs.hitCooldown = 99;
+        const op = projectPoint(obs.x, Math.max(2, dz), this.width, this.height);
+        this.particles.spawnExplosion(op.x, op.y - 20);
+      }
+    }
+
+    for (const patrol of this.level.patrols) {
+      const dz = patrol.z - this.playerZ;
+      if (dz >= -2 && dz <= 58 && !patrol.defeated) {
+        patrol.defeated = true;
+        this.runCoins += patrol.rewardCoins;
+        this.score += patrol.count * 25;
+        const pp = projectPoint(patrol.x, Math.max(2, dz), this.width, this.height);
+        this.particles.spawnExplosion(pp.x, pp.y - 20);
+      }
+    }
+
+    // If clashing with Boss, deal heavy meteor blast damage!
+    if (this.phase === "clashing" && this.level.encounter.hp > 0) {
+      const blastDmg = Math.max(15, Math.round(this.level.encounter.maxHp * 0.28));
+      this.level.encounter.hp = Math.max(0, this.level.encounter.hp - blastDmg);
+      this.bossHitFlash = 0.25;
+    }
+
+    // Reinforce squad +12 units!
+    const reinforce = 12 + Math.floor(this.level.levelNumber * 0.8);
+    this.squadCount = Math.min(999, this.squadCount + reinforce);
+    this.score += 220;
+
+    // Dramatic meteor blasts across the viewport
+    for (let i = 0; i < 4; i++) {
+      this.particles.spawnExplosion(
+        this.width * (0.2 + i * 0.2),
+        this.height * (0.35 + (i % 2) * 0.12)
+      );
+    }
+    this.particles.spawnText(
+      this.width * 0.5,
+      this.height * 0.42,
+      `METEOR YAĞMURU! +${reinforce}`,
+      "#fde047",
+      1.32
+    );
+
+    this.emitHud(true);
+    return true;
   }
 
   public startRun(): void {
@@ -394,6 +458,7 @@ export class GameEngine {
     const prevZ = this.playerZ;
     this.playerZ += this.level.speed * dt;
     this.score += Math.round(dt * 12 + this.squadCount * dt * 0.25);
+    this.ultiCharge = Math.min(100, this.ultiCharge + dt * 7.5);
 
     const playerScreen = projectPoint(this.playerX, 0, this.width, this.height);
 
@@ -846,6 +911,7 @@ export class GameEngine {
       magnetSeconds: Math.ceil(this.magnetTimer),
       powerBoostSeconds: Math.ceil(this.powerBoostTimer),
       comboCount: this.comboCount,
+      ultiCharge: Math.floor(this.ultiCharge),
     });
   }
 
@@ -869,6 +935,8 @@ export class GameEngine {
       magnetActive: this.magnetTimer > 0,
       powerBoostActive: this.powerBoostTimer > 0,
       comboCount: this.comboCount,
+      unitBodyColor: this.config.unitBodyColor,
+      unitHeadColor: this.config.unitHeadColor,
       clashPulse: this.clashPulse,
       bossHitFlash: this.bossHitFlash,
       shakeX,
