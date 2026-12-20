@@ -37,21 +37,30 @@ export class GameEngine {
   private playerZ = 0;
   private playerX = 0;
   private targetX = 0;
+  private playerLean = 0;
   private squadCount = 5;
   private runCoins = 0;
   private score = 0;
   private bonusMultiplier = 1;
+
+  // Power-ups & Combo state
+  private hasShield = false;
+  private magnetTimer = 0;
+  private comboCount = 0;
 
   // Screen shake & clash effects
   private shakeTime = 0;
   private shakeIntensity = 0;
   private clashPulse = 0;
   private clashAccumulator = 0;
+  private bossHitFlash = 0;
 
   // Input state
   private pointerActive = false;
   private pointerStartX = 0;
   private playerStartX = 0;
+  private activeTouchId: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
   private keys = { left: false, right: false };
 
   constructor(
@@ -100,13 +109,18 @@ export class GameEngine {
     this.playerZ = 0;
     this.playerX = 0;
     this.targetX = 0;
+    this.playerLean = 0;
     this.squadCount = config.startingSquad;
     this.runCoins = 0;
     this.score = 0;
     this.bonusMultiplier = 1;
+    this.hasShield = false;
+    this.magnetTimer = 0;
+    this.comboCount = 0;
     this.shakeTime = 0;
     this.clashPulse = 0;
     this.clashAccumulator = 0;
+    this.bossHitFlash = 0;
     this.particles.clear();
     this.emitHud(true);
   }
@@ -121,7 +135,11 @@ export class GameEngine {
 
   public startRun(): void {
     if (this.phase !== "ready") return;
-    soundEngine.unlock();
+    try {
+      soundEngine.unlock();
+    } catch {
+      // ignore
+    }
     this.phase = "running";
     this.emitHud(true);
   }
@@ -148,9 +166,6 @@ export class GameEngine {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
 
-  private resizeObserver: ResizeObserver | null = null;
-  private activeTouchId: number | null = null;
-
   private bindEvents(): void {
     window.addEventListener("resize", this.handleResize);
     window.addEventListener("orientationchange", this.handleResize);
@@ -162,7 +177,6 @@ export class GameEngine {
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("pointercancel", this.onPointerUp);
 
-    // Native touch events for iOS Safari & Android in-app WebViews
     this.canvas.addEventListener("touchstart", this.onTouchStart, { passive: false });
     window.addEventListener("touchmove", this.onTouchMove, { passive: false });
     window.addEventListener("touchend", this.onTouchEnd);
@@ -197,7 +211,6 @@ export class GameEngine {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    // Ignore typing inside input fields (like nickname editor)
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return;
 
@@ -222,7 +235,7 @@ export class GameEngine {
     try {
       soundEngine.unlock();
     } catch {
-      // ignore audio unlock errors on restricted browsers
+      // ignore
     }
     this.pointerActive = true;
     this.pointerStartX = clientX;
@@ -239,7 +252,7 @@ export class GameEngine {
 
     const dx = clientX - this.pointerStartX;
     const roadPixels = this.width * 0.42;
-    const nextX = this.playerStartX + (dx / Math.max(120, roadPixels)) * 1.15;
+    const nextX = this.playerStartX + (dx / Math.max(120, roadPixels)) * 1.1;
     this.targetX = Math.max(-0.82, Math.min(0.82, nextX));
 
     if (this.phase === "ready" && Math.abs(dx) > 4) {
@@ -253,7 +266,7 @@ export class GameEngine {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === "touch") return; // Handled by native touchstart for iOS/WebView reliability
+    if (e.pointerType === "touch") return;
     this.beginDrag(e.clientX);
   };
 
@@ -310,7 +323,15 @@ export class GameEngine {
       if (this.shakeTime === 0) this.shakeIntensity = 0;
     }
 
-    // Animate moving gates and obstacles even in ready/running phases
+    if (this.bossHitFlash > 0) {
+      this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
+    }
+
+    if (this.magnetTimer > 0 && this.phase === "running") {
+      this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    }
+
+    // Animate moving gates and obstacles
     for (const gate of this.level.gates) {
       if (gate.moving) {
         gate.offsetX =
@@ -320,8 +341,8 @@ export class GameEngine {
     }
 
     for (const obs of this.level.obstacles) {
-      if (obs.kind === "saw") {
-        obs.spinAngle += dt * 9.5;
+      if (obs.kind === "saw" || obs.kind === "roller") {
+        obs.spinAngle += dt * 7.5;
       }
       if (obs.moving) {
         obs.x =
@@ -346,8 +367,7 @@ export class GameEngine {
   }
 
   private updateRunning(dt: number): void {
-    // Keyboard movement
-    const keySpeed = 2.4;
+    const keySpeed = 1.95;
     if (this.keys.left) {
       this.targetX = Math.max(-0.82, this.targetX - keySpeed * dt);
     }
@@ -355,10 +375,12 @@ export class GameEngine {
       this.targetX = Math.min(0.82, this.targetX + keySpeed * dt);
     }
 
-    // Smooth horizontal follow
-    this.playerX += (this.targetX - this.playerX) * Math.min(1, dt * 16);
+    const prevX = this.playerX;
+    this.playerX += (this.targetX - this.playerX) * Math.min(1, dt * 13);
+    const velX = (this.playerX - prevX) / Math.max(0.001, dt);
+    const desiredLean = Math.max(-1, Math.min(1, velX * 0.45));
+    this.playerLean += (desiredLean - this.playerLean) * Math.min(1, dt * 12);
 
-    // Move forward
     const prevZ = this.playerZ;
     this.playerZ += this.level.speed * dt;
     this.score += Math.round(dt * 12 + this.squadCount * dt * 0.25);
@@ -378,23 +400,107 @@ export class GameEngine {
       }
     }
 
-    // 2. Check Coins
-    for (const coin of this.level.coins) {
-      if (coin.collected) continue;
-      const dz = Math.abs(coin.z - this.playerZ);
-      const dx = Math.abs(coin.x - this.playerX);
-      const crowdRadius = Math.min(0.42, 0.17 + Math.sqrt(this.squadCount) * 0.025);
-      if (dz < 2.2 && dx < crowdRadius + 0.14) {
-        coin.collected = true;
-        this.runCoins += coin.value;
-        this.score += coin.value * 5;
-        soundEngine.playCoin();
-        const cp = projectPoint(coin.x, 0, this.width, this.height);
-        this.particles.spawnBurst(cp.x, cp.y - 22, "#facc15", 8, 120);
+    // 2. Check Power-Ups (Shield & Magnet)
+    for (const pu of this.level.powerUps) {
+      if (pu.collected) continue;
+      const dz = Math.abs(pu.z - this.playerZ);
+      const dx = Math.abs(pu.x - this.playerX);
+      const crowdRadius = Math.min(0.45, 0.2 + Math.sqrt(this.squadCount) * 0.025);
+      if (dz < 2.6 && dx < crowdRadius + 0.18) {
+        pu.collected = true;
+        soundEngine.playPowerUp();
+        const pp = projectPoint(pu.x, 0, this.width, this.height);
+        if (pu.kind === "shield") {
+          this.hasShield = true;
+          this.particles.spawnBurst(pp.x, pp.y - 25, "#38bdf8", 22, 210);
+          this.particles.spawnText(pp.x, pp.y - 60, "KALKAN AKTİF!", "#7dd3fc", 1.15);
+        } else {
+          this.magnetTimer = 6.5;
+          this.particles.spawnBurst(pp.x, pp.y - 25, "#facc15", 22, 210);
+          this.particles.spawnText(pp.x, pp.y - 60, "ALTIN MIKNATISI!", "#fde047", 1.15);
+        }
+        this.score += 75;
       }
     }
 
-    // 3. Check Obstacles
+    // 3. Check Coins (with Magnet pull!)
+    for (const coin of this.level.coins) {
+      if (coin.collected) continue;
+      const dz = coin.z - this.playerZ;
+      if (this.magnetTimer > 0 && dz > -2 && dz < 16) {
+        coin.x += (this.playerX - coin.x) * Math.min(1, dt * 9);
+        coin.z += (this.playerZ - coin.z) * Math.min(1, dt * 6);
+      }
+
+      const absDz = Math.abs(coin.z - this.playerZ);
+      const dx = Math.abs(coin.x - this.playerX);
+      const crowdRadius = Math.min(0.44, 0.18 + Math.sqrt(this.squadCount) * 0.025);
+      if (absDz < 2.3 && dx < crowdRadius + 0.16) {
+        coin.collected = true;
+        this.runCoins += coin.value;
+        this.score += coin.value * 6;
+        soundEngine.playCoin();
+        const cp = projectPoint(coin.x, 0, this.width, this.height);
+        this.particles.spawnBurst(cp.x, cp.y - 22, "#facc15", 7, 110);
+      }
+    }
+
+    // 4. Check Mid-Track Mini Enemy Patrols
+    for (const patrol of this.level.patrols) {
+      if (patrol.defeated) continue;
+      const dz = Math.abs(patrol.z - this.playerZ);
+      if (dz < 2.2) {
+        const crowdRadius = Math.min(0.36, 0.16 + Math.sqrt(this.squadCount) * 0.02);
+        const dx = Math.abs(patrol.x - this.playerX);
+        if (dx < 0.28 + crowdRadius) {
+          patrol.defeated = true;
+          const pp = projectPoint(patrol.x, 0, this.width, this.height);
+
+          if (this.hasShield) {
+            this.hasShield = false;
+            soundEngine.playShieldBlock();
+            this.runCoins += patrol.rewardCoins;
+            this.score += patrol.count * 20;
+            this.particles.spawnBurst(pp.x, pp.y - 25, "#38bdf8", 24, 220);
+            this.particles.spawnText(
+              pp.x,
+              pp.y - 58,
+              `KALKAN EZDİ! +${patrol.rewardCoins}`,
+              "#7dd3fc",
+              1.1
+            );
+            this.triggerShake(6, 0.18);
+          } else {
+            const effectiveLoss = Math.max(
+              1,
+              Math.round(patrol.count / this.config.unitPower)
+            );
+            const actualLoss = Math.min(this.squadCount, effectiveLoss);
+            this.squadCount = Math.max(0, this.squadCount - actualLoss);
+            soundEngine.playClashPop();
+            this.particles.spawnBurst(pp.x, pp.y - 20, "#f43f5e", 18, 200);
+            this.triggerShake(7, 0.2);
+
+            if (this.squadCount > 0) {
+              this.runCoins += patrol.rewardCoins;
+              this.score += patrol.count * 18;
+              this.particles.spawnText(
+                pp.x,
+                pp.y - 55,
+                `-${actualLoss} • +${patrol.rewardCoins} ALTIN`,
+                "#fde047",
+                1.0
+              );
+            } else {
+              this.finishRun(false);
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Check Obstacles
     for (const obs of this.level.obstacles) {
       if (obs.triggered || obs.hitCooldown > 0) continue;
       const dz = Math.abs(obs.z - this.playerZ);
@@ -402,10 +508,24 @@ export class GameEngine {
         const crowdRadius = Math.min(0.35, 0.14 + Math.sqrt(this.squadCount) * 0.02);
         const dx = Math.abs(obs.x - this.playerX);
         if (dx < obs.width * 0.5 + crowdRadius) {
+          const op = projectPoint(obs.x, 0, this.width, this.height);
+
+          // Shield absorbs the entire obstacle hit!
+          if (this.hasShield) {
+            this.hasShield = false;
+            if (obs.kind === "barrel") obs.triggered = true;
+            else obs.hitCooldown = 0.7;
+            soundEngine.playShieldBlock();
+            this.particles.spawnBurst(op.x, op.y - 25, "#38bdf8", 24, 220);
+            this.particles.spawnText(op.x, op.y - 58, "KALKAN KORUDU!", "#7dd3fc", 1.15);
+            this.triggerShake(5, 0.16);
+            continue;
+          }
+
           const loss = Math.min(this.squadCount, obs.damage);
           this.squadCount = Math.max(0, this.squadCount - loss);
+          this.comboCount = 0;
 
-          const op = projectPoint(obs.x, 0, this.width, this.height);
           if (obs.kind === "barrel") {
             obs.triggered = true;
             soundEngine.playExplosion();
@@ -413,7 +533,7 @@ export class GameEngine {
             this.particles.spawnText(op.x, op.y - 55, `-${loss} BOM!`, "#f97316", 1.1);
             this.triggerShake(11, 0.28);
           } else {
-            obs.hitCooldown = 0.45;
+            obs.hitCooldown = 0.55;
             soundEngine.playHit();
             this.particles.spawnBurst(op.x, op.y - 20, "#ef4444", 14, 180);
             this.particles.spawnText(op.x, op.y - 50, `-${loss}`, "#f43f5e", 1.0);
@@ -428,10 +548,11 @@ export class GameEngine {
       }
     }
 
-    // 4. Check Boss / Enemy Army arrival
+    // 6. Check Boss / Enemy Army arrival
     if (this.playerZ >= this.level.encounter.z - 5.5) {
       this.phase = "clashing";
       this.targetX = 0;
+      this.playerLean = 0;
       this.emitHud(true);
     }
   }
@@ -464,7 +585,6 @@ export class GameEngine {
       displayText = `÷${option.value}`;
     }
 
-    // Cap extreme squad numbers so math stays readable & fun
     this.squadCount = Math.min(999, Math.max(0, Math.round(next)));
 
     if (!option.isMystery) {
@@ -477,8 +597,10 @@ export class GameEngine {
     }
 
     if (positive) {
+      this.comboCount += 1;
       const gain = Math.max(1, this.squadCount - prev);
-      this.score += gain * 10;
+      const comboBonus = this.comboCount >= 3 ? 1.5 : 1;
+      this.score += Math.round(gain * 10 * comboBonus);
       this.particles.spawnBurst(
         sx,
         sy,
@@ -489,11 +611,12 @@ export class GameEngine {
       this.particles.spawnText(
         sx,
         sy - 12,
-        displayText,
-        option.isMystery ? "#fde047" : "#38bdf8",
+        this.comboCount >= 3 ? `${displayText} (${this.comboCount}x KOMBO!)` : displayText,
+        option.isMystery || this.comboCount >= 3 ? "#fde047" : "#38bdf8",
         1.22
       );
     } else {
+      this.comboCount = 0;
       this.particles.spawnBurst(sx, sy, "#f43f5e", 18, 200);
       this.particles.spawnText(sx, sy - 12, displayText, "#fb7185", 1.1);
     }
@@ -504,14 +627,17 @@ export class GameEngine {
   }
 
   private updateClashing(dt: number): void {
-    // Center the crowd directly in front of the boss/enemy army
     this.playerX += (0 - this.playerX) * Math.min(1, dt * 8);
+    this.playerLean *= 0.85;
     const desiredZ = this.level.encounter.z - 3.6;
-    this.playerZ += (desiredZ - this.playerZ) * Math.min(1, dt * 6);
+    this.playerZ += (desiredZ - this.playerZ) * Math.min(1, dt * 5);
     this.clashPulse += dt;
 
-    // Fast, juicy rhythmic clash ticks
-    const ticksPerSecond = Math.min(48, Math.max(14, (this.squadCount + this.level.encounter.hp) * 0.42));
+    // More readable, dramatic clash rhythm
+    const ticksPerSecond = Math.min(
+      30,
+      Math.max(10, (this.squadCount + this.level.encounter.hp) * 0.28)
+    );
     this.clashAccumulator += dt * ticksPerSecond;
 
     const screenCenter = projectPoint(0, 2, this.width, this.height);
@@ -521,22 +647,27 @@ export class GameEngine {
 
       if (this.squadCount <= 0 || this.level.encounter.hp <= 0) break;
 
-      // Player unit deals unitPower damage to enemy; enemy trades 1 unit back
       const damageToEnemy = this.config.unitPower;
       this.level.encounter.hp = Math.max(0, this.level.encounter.hp - damageToEnemy);
       this.squadCount = Math.max(0, this.squadCount - 1);
       this.score += Math.round(18 * this.config.unitPower);
+      this.bossHitFlash = 0.06;
 
       soundEngine.playClashPop();
-      this.triggerShake(3.2, 0.08);
+      this.triggerShake(3.0, 0.08);
 
       const rx = screenCenter.x + (Math.random() - 0.5) * 65;
       const ry = screenCenter.y - 25 + (Math.random() - 0.5) * 35;
-      this.particles.spawnBurst(rx, ry, Math.random() < 0.5 ? "#38bdf8" : "#ef4444", 4, 150);
+      this.particles.spawnBurst(
+        rx,
+        ry,
+        Math.random() < 0.5 ? "#38bdf8" : "#ef4444",
+        4,
+        150
+      );
     }
 
     if (this.level.encounter.hp <= 0) {
-      // Boss / Enemy defeated!
       const bp = projectPoint(0, 2, this.width, this.height);
       this.particles.spawnExplosion(bp.x, bp.y - 40);
       this.particles.spawnText(
@@ -553,7 +684,6 @@ export class GameEngine {
         this.phase = "bonus";
         this.emitHud(true);
       } else {
-        // Won on exact last unit! Still victory with x1
         this.squadCount = 1;
         this.finishRun(true);
       }
@@ -563,9 +693,8 @@ export class GameEngine {
   }
 
   private updateBonus(dt: number): void {
-    // Remaining army sprints up the bonus multiplier stairs!
     this.playerX += (0 - this.playerX) * Math.min(1, dt * 8);
-    this.playerZ += this.level.speed * 1.15 * dt;
+    this.playerZ += this.level.speed * 0.92 * dt;
 
     const playerScreen = projectPoint(0, 0, this.width, this.height);
 
@@ -585,7 +714,6 @@ export class GameEngine {
         );
         this.score += Math.round(120 * stair.multiplier);
 
-        // Deduct stair unit threshold; if army runs out of fuel, stop here and claim multiplier!
         if (this.squadCount <= stair.unitCost) {
           this.squadCount = Math.max(1, this.squadCount);
           this.finishRun(true);
@@ -607,16 +735,22 @@ export class GameEngine {
 
     if (won) {
       soundEngine.playVictory();
-      this.particles.spawnConfetti(this.width, this.height, 90);
+      this.particles.spawnConfetti(this.width, this.height, 95);
     } else {
       soundEngine.playDefeat();
       this.triggerShake(10, 0.3);
     }
 
-    const baseReward = won ? this.level.baseReward : Math.round(this.level.baseReward * 0.25);
+    const baseReward = won
+      ? this.level.baseReward
+      : Math.round(this.level.baseReward * 0.25);
     const totalCoinsEarned = Math.max(
       this.runCoins,
-      Math.round((baseReward + this.runCoins) * (won ? this.bonusMultiplier : 1) * this.config.incomeMultiplier)
+      Math.round(
+        (baseReward + this.runCoins) *
+          (won ? this.bonusMultiplier : 1) *
+          this.config.incomeMultiplier
+      )
     );
     const finalScore = Math.round(
       this.score + (won ? this.squadCount * 20 * this.bonusMultiplier : 0)
@@ -656,6 +790,9 @@ export class GameEngine {
       enemyName: this.level.encounter.name,
       isBossLevel: this.level.encounter.isBoss,
       bonusMultiplier: this.bonusMultiplier,
+      hasShield: this.hasShield,
+      magnetSeconds: Math.ceil(this.magnetTimer),
+      comboCount: this.comboCount,
     });
   }
 
@@ -673,8 +810,13 @@ export class GameEngine {
       level: this.level,
       playerZ: this.playerZ,
       playerX: this.playerX,
+      playerLean: this.playerLean,
       squadCount: this.squadCount,
+      hasShield: this.hasShield,
+      magnetActive: this.magnetTimer > 0,
+      comboCount: this.comboCount,
       clashPulse: this.clashPulse,
+      bossHitFlash: this.bossHitFlash,
       shakeX,
       shakeY,
       particles: this.particles,

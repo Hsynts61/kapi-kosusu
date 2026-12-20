@@ -31,12 +31,12 @@ export interface GatePair {
   moveSpeed: number;
   movePhase: number;
   moveAmp: number;
-  offsetX: number; // current horizontal shift for moving gates
+  offsetX: number;
   triggered: boolean;
   chosenSide?: "left" | "right";
 }
 
-export type ObstacleKind = "saw" | "wall" | "barrel";
+export type ObstacleKind = "saw" | "wall" | "barrel" | "roller";
 
 export interface Obstacle {
   id: number;
@@ -44,7 +44,7 @@ export interface Obstacle {
   z: number;
   x: number; // -0.85 to 0.85
   baseX: number;
-  width: number; // fraction of half-road width (0.15 - 0.75)
+  width: number;
   damage: number;
   moving: boolean;
   moveSpeed: number;
@@ -53,6 +53,36 @@ export interface Obstacle {
   spinAngle: number;
   triggered: boolean;
   hitCooldown: number;
+}
+
+export type PowerUpKind = "shield" | "magnet";
+
+export interface PowerUpItem {
+  id: number;
+  kind: PowerUpKind;
+  z: number;
+  x: number;
+  collected: boolean;
+  bobPhase: number;
+}
+
+export interface MiniPatrol {
+  id: number;
+  z: number;
+  x: number;
+  count: number;
+  initialCount: number;
+  rewardCoins: number;
+  defeated: boolean;
+}
+
+export interface SceneryProp {
+  id: number;
+  z: number;
+  side: -1 | 1; // left or right of road
+  offsetOut: number; // 1.35 to 2.2
+  kind: "tree" | "pylon" | "crystal";
+  scale: number;
 }
 
 export interface CoinItem {
@@ -70,7 +100,7 @@ export interface BossEncounter {
   name: string;
   maxHp: number;
   hp: number;
-  enemyCount: number; // visual units or boss scale
+  enemyCount: number;
   initialEnemyCount: number;
 }
 
@@ -93,6 +123,8 @@ export interface LevelTheme {
   roadEdge: string;
   roadStripe: string;
   accent: string;
+  propPrimary: string;
+  propSecondary: string;
 }
 
 export interface LevelData {
@@ -104,6 +136,9 @@ export interface LevelData {
   gates: GatePair[];
   obstacles: Obstacle[];
   coins: CoinItem[];
+  powerUps: PowerUpItem[];
+  patrols: MiniPatrol[];
+  scenery: SceneryProp[];
   encounter: BossEncounter;
   bonusStairs: BonusStair[];
   baseReward: number;
@@ -150,6 +185,9 @@ export interface HudSnapshot {
   enemyName: string;
   isBossLevel: boolean;
   bonusMultiplier: number;
+  hasShield: boolean;
+  magnetSeconds: number;
+  comboCount: number;
 }
 
 export interface RunSummary {

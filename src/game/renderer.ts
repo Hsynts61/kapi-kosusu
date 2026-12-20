@@ -7,7 +7,11 @@ import type {
   GateOption,
   GatePair,
   LevelData,
+  LevelTheme,
+  MiniPatrol,
   Obstacle,
+  PowerUpItem,
+  SceneryProp,
 } from "./types";
 
 export interface RenderState {
@@ -17,9 +21,14 @@ export interface RenderState {
   phase: GamePhase;
   level: LevelData;
   playerZ: number;
-  playerX: number; // -0.82 to 0.82
+  playerX: number;
+  playerLean: number; // -1 to 1 horizontal velocity lean
   squadCount: number;
+  hasShield: boolean;
+  magnetActive: boolean;
+  comboCount: number;
   clashPulse: number;
+  bossHitFlash: number;
   shakeX: number;
   shakeY: number;
   particles: ParticleSystem;
@@ -32,7 +41,7 @@ interface ProjectedPoint {
 }
 
 const FOCAL = 28;
-const DRAW_DISTANCE = 135;
+const DRAW_DISTANCE = 140;
 
 export function projectPoint(
   worldX: number,
@@ -93,18 +102,32 @@ export function renderGame(
     4,
     width * 0.5,
     horizonY - 8,
-    width * 0.45
+    width * 0.48
   );
   sunGrad.addColorStop(0, level.theme.horizonGlow);
   sunGrad.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = sunGrad;
   ctx.fillRect(0, 0, width, horizonY + 30);
 
-  // Soft stylized clouds
-  ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+  // Distant mountain silhouettes on horizon
+  ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY + 2);
+  ctx.lineTo(width * 0.14, horizonY - 26);
+  ctx.lineTo(width * 0.3, horizonY - 6);
+  ctx.lineTo(width * 0.48, horizonY - 34);
+  ctx.lineTo(width * 0.68, horizonY - 10);
+  ctx.lineTo(width * 0.86, horizonY - 28);
+  ctx.lineTo(width, horizonY - 4);
+  ctx.lineTo(width, horizonY + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Soft drifting clouds
+  ctx.fillStyle = "rgba(255, 255, 255, 0.34)";
   for (let i = 0; i < 4; i++) {
-    const cx = ((i * 137 + time * (6 + i * 2)) % (width + 120)) - 60;
-    const cy = 42 + (i % 3) * 28;
+    const cx = ((i * 137 + time * (5 + i * 1.8)) % (width + 120)) - 60;
+    const cy = 42 + (i % 3) * 26;
     const cw = 48 + (i % 2) * 24;
     ctx.beginPath();
     ctx.ellipse(cx, cy, cw, 13, 0, 0, Math.PI * 2);
@@ -113,10 +136,10 @@ export function renderGame(
     ctx.fill();
   }
 
-  // Distant side terrain / ocean backdrop below horizon
+  // Side terrain below horizon
   const sideGrad = ctx.createLinearGradient(0, horizonY, 0, height);
   sideGrad.addColorStop(0, level.theme.skyBottom);
-  sideGrad.addColorStop(0.2, level.theme.accent);
+  sideGrad.addColorStop(0.22, level.theme.accent);
   sideGrad.addColorStop(1, "#0f172a");
   ctx.fillStyle = sideGrad;
   ctx.fillRect(-20, horizonY, width + 40, height - horizonY + 30);
@@ -130,7 +153,7 @@ export function renderGame(
   const nearLeft = projectPoint(-1.05, nearRelZ, width, height);
   const nearRight = projectPoint(1.05, nearRelZ, width, height);
 
-  // Outer road shadow / rail base
+  // Outer glowing guardrails
   ctx.fillStyle = level.theme.roadEdge;
   ctx.beginPath();
   ctx.moveTo(farLeft.x - 4, farLeft.y);
@@ -154,18 +177,32 @@ export function renderGame(
   ctx.closePath();
   ctx.fill();
 
-  // Animated road lane dashes & cross segments
+  // Subtle side lane borders
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(farLeft.x, farLeft.y);
+  ctx.lineTo(nearLeft.x, nearLeft.y);
+  ctx.moveTo(farRight.x, farRight.y);
+  ctx.lineTo(nearRight.x, nearRight.y);
+  ctx.stroke();
+
+  // Animated road center dashes
   const stripeSpacing = 10;
   const firstStripeZ = Math.floor(playerZ / stripeSpacing) * stripeSpacing;
   ctx.fillStyle = level.theme.roadStripe;
-  for (let wz = firstStripeZ - stripeSpacing; wz < playerZ + DRAW_DISTANCE; wz += stripeSpacing) {
+  for (
+    let wz = firstStripeZ - stripeSpacing;
+    wz < playerZ + DRAW_DISTANCE;
+    wz += stripeSpacing
+  ) {
     const rz1 = wz - playerZ;
     const rz2 = wz + 4.5 - playerZ;
     if (rz2 < -8 || rz1 > DRAW_DISTANCE) continue;
-    const p1L = projectPoint(-0.04, Math.max(-8, rz1), width, height);
-    const p1R = projectPoint(0.04, Math.max(-8, rz1), width, height);
-    const p2L = projectPoint(-0.04, Math.min(DRAW_DISTANCE, rz2), width, height);
-    const p2R = projectPoint(0.04, Math.min(DRAW_DISTANCE, rz2), width, height);
+    const p1L = projectPoint(-0.035, Math.max(-8, rz1), width, height);
+    const p1R = projectPoint(0.035, Math.max(-8, rz1), width, height);
+    const p2L = projectPoint(-0.035, Math.min(DRAW_DISTANCE, rz2), width, height);
+    const p2R = projectPoint(0.035, Math.min(DRAW_DISTANCE, rz2), width, height);
 
     ctx.beginPath();
     ctx.moveTo(p2L.x, p2L.y);
@@ -176,7 +213,7 @@ export function renderGame(
     ctx.fill();
   }
 
-  // Finish / Boss arena checkered line
+  // Finish checkered line before boss arena
   const finishRelZ = level.length - 6 - playerZ;
   if (finishRelZ > -8 && finishRelZ < DRAW_DISTANCE) {
     drawCheckeredLine(ctx, finishRelZ, width, height);
@@ -190,9 +227,20 @@ export function renderGame(
     }
   }
 
-  // 3. Collect all drawable 3D entities for painter's algorithm depth sorting
+  // 3. Depth-sorted 3D entities (far to near)
   type DrawItem = { z: number; draw: () => void };
   const items: DrawItem[] = [];
+
+  // Roadside scenery props
+  for (const prop of level.scenery) {
+    const rz = prop.z - playerZ;
+    if (rz > -6 && rz < DRAW_DISTANCE) {
+      items.push({
+        z: rz,
+        draw: () => drawSceneryProp(ctx, prop, rz, width, height, level.theme),
+      });
+    }
+  }
 
   for (const gate of level.gates) {
     const rz = gate.z - playerZ;
@@ -215,6 +263,28 @@ export function renderGame(
     }
   }
 
+  for (const pu of level.powerUps) {
+    if (pu.collected) continue;
+    const rz = pu.z - playerZ;
+    if (rz > -5 && rz < DRAW_DISTANCE) {
+      items.push({
+        z: rz,
+        draw: () => drawPowerUp(ctx, pu, rz, width, height, time),
+      });
+    }
+  }
+
+  for (const patrol of level.patrols) {
+    if (patrol.defeated || patrol.count <= 0) continue;
+    const rz = patrol.z - playerZ;
+    if (rz > -6 && rz < DRAW_DISTANCE) {
+      items.push({
+        z: rz,
+        draw: () => drawMiniPatrol(ctx, patrol, rz, width, height, time),
+      });
+    }
+  }
+
   for (const coin of level.coins) {
     if (coin.collected) continue;
     const rz = coin.z - playerZ;
@@ -226,7 +296,6 @@ export function renderGame(
     }
   }
 
-  // Boss / Enemy Army
   const bossRelZ = level.encounter.z - playerZ;
   if (level.encounter.hp > 0 && bossRelZ > -8 && bossRelZ < DRAW_DISTANCE) {
     items.push({
@@ -239,12 +308,12 @@ export function renderGame(
           width,
           height,
           time,
-          state.clashPulse
+          state.clashPulse,
+          state.bossHitFlash
         ),
     });
   }
 
-  // Player Crowd (at relZ = 0)
   if (state.squadCount > 0) {
     items.push({
       z: 0,
@@ -252,16 +321,19 @@ export function renderGame(
         drawPlayerCrowd(
           ctx,
           state.playerX,
+          state.playerLean,
           state.squadCount,
           width,
           height,
           time,
-          state.phase
+          state.phase,
+          state.hasShield,
+          state.magnetActive,
+          state.comboCount
         ),
     });
   }
 
-  // Sort far to near
   items.sort((a, b) => b.z - a.z);
   for (const item of items) {
     item.draw();
@@ -270,6 +342,194 @@ export function renderGame(
   // 4. Particles & floating texts on top
   state.particles.render(ctx);
 
+  ctx.restore();
+}
+
+function drawSceneryProp(
+  ctx: CanvasRenderingContext2D,
+  prop: SceneryProp,
+  relZ: number,
+  width: number,
+  height: number,
+  theme: LevelTheme
+) {
+  const p = projectPoint(prop.side * prop.offsetOut, relZ, width, height);
+  const s = p.scale * prop.scale;
+  if (s < 0.08) return;
+
+  ctx.save();
+  if (prop.kind === "tree") {
+    const trunkW = Math.max(2, 7 * s);
+    const trunkH = Math.max(8, 28 * s);
+    ctx.fillStyle = "#78350f";
+    ctx.fillRect(p.x - trunkW / 2, p.y - trunkH, trunkW, trunkH);
+
+    // Layered foliage cones/circles
+    ctx.fillStyle = theme.propPrimary;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - trunkH - 12 * s, 18 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = theme.propSecondary;
+    ctx.beginPath();
+    ctx.arc(p.x - 4 * s, p.y - trunkH - 18 * s, 12 * s, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (prop.kind === "crystal") {
+    const h = 38 * s;
+    const w = 13 * s;
+    ctx.fillStyle = theme.propSecondary;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - h);
+    ctx.lineTo(p.x + w, p.y - h * 0.25);
+    ctx.lineTo(p.x + w * 0.6, p.y);
+    ctx.lineTo(p.x - w * 0.6, p.y);
+    ctx.lineTo(p.x - w, p.y - h * 0.25);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - h);
+    ctx.lineTo(p.x, p.y);
+    ctx.lineTo(p.x - w * 0.6, p.y);
+    ctx.lineTo(p.x - w, p.y - h * 0.25);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Banner pylon
+    const poleW = Math.max(2, 4 * s);
+    const poleH = 44 * s;
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(p.x - poleW / 2, p.y - poleH, poleW, poleH);
+
+    ctx.fillStyle = theme.roadEdge;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - poleH);
+    ctx.lineTo(p.x - prop.side * 18 * s, p.y - poleH + 7 * s);
+    ctx.lineTo(p.x, p.y - poleH + 15 * s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPowerUp(
+  ctx: CanvasRenderingContext2D,
+  pu: PowerUpItem,
+  relZ: number,
+  width: number,
+  height: number,
+  time: number
+) {
+  const p = projectPoint(pu.x, relZ, width, height);
+  const scale = p.scale;
+  const r = Math.max(8, 22 * scale);
+  const bob = Math.sin(time * 4.5 + pu.bobPhase) * 6 * scale;
+  const cy = p.y - r * 1.4 + bob;
+
+  ctx.save();
+  // Ground glow shadow
+  ctx.fillStyle =
+    pu.kind === "shield"
+      ? "rgba(56, 189, 248, 0.35)"
+      : "rgba(245, 158, 11, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, r * 1.0, r * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pulsing outer ring
+  const pulse = 1 + Math.sin(time * 7 + pu.bobPhase) * 0.12;
+  ctx.strokeStyle = pu.kind === "shield" ? "#7dd3fc" : "#fde047";
+  ctx.lineWidth = Math.max(1.5, 3 * scale);
+  ctx.beginPath();
+  ctx.arc(p.x, cy, r * 1.15 * pulse, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Inner orb
+  const grad = ctx.createRadialGradient(
+    p.x - r * 0.25,
+    cy - r * 0.25,
+    r * 0.1,
+    p.x,
+    cy,
+    r
+  );
+  if (pu.kind === "shield") {
+    grad.addColorStop(0, "#e0f2fe");
+    grad.addColorStop(0.5, "#38bdf8");
+    grad.addColorStop(1, "#0284c7");
+  } else {
+    grad.addColorStop(0, "#fef9c3");
+    grad.addColorStop(0.5, "#f59e0b");
+    grad.addColorStop(1, "#db2777");
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(p.x, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Clear icon inside orb
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `900 ${Math.max(10, Math.round(18 * scale))}px system-ui`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(pu.kind === "shield" ? "🛡️" : "🧲", p.x, cy + 1);
+  ctx.restore();
+}
+
+function drawMiniPatrol(
+  ctx: CanvasRenderingContext2D,
+  patrol: MiniPatrol,
+  relZ: number,
+  width: number,
+  height: number,
+  time: number
+) {
+  const center = projectPoint(patrol.x, relZ, width, height);
+  const scale = center.scale;
+  const visible = Math.min(20, Math.max(1, patrol.count));
+  const goldenAngle = 2.3999632;
+  const spread = Math.min(36, 10 + Math.sqrt(visible) * 5.2) * scale;
+
+  const units: { x: number; y: number; bounce: number }[] = [];
+  for (let i = 0; i < visible; i++) {
+    const r = visible === 1 ? 0 : Math.sqrt(i / visible);
+    const angle = i * goldenAngle;
+    const dx = Math.cos(angle) * r * spread;
+    const dy = Math.sin(angle) * r * spread * 0.45;
+    const bounce = Math.abs(Math.sin(time * 7 + i * 0.8)) * 3.5;
+    units.push({ x: center.x + dx, y: center.y + dy, bounce });
+  }
+  units.sort((a, b) => a.y - b.y);
+  for (const u of units) {
+    drawUnit(ctx, u.x, u.y, scale * 0.88, "#e11d48", "#fb7185", u.bounce, 0);
+  }
+
+  // Count badge above patrol
+  const pillY = center.y - spread * 0.5 - 30 * scale;
+  const label = `${patrol.count}`;
+  ctx.save();
+  ctx.font = `900 ${Math.max(10, Math.round(15 * scale))}px system-ui`;
+  const textW = Math.max(24, ctx.measureText(label).width + 16 * scale);
+  const pillH = Math.max(15, 22 * scale);
+  drawRoundedRect(
+    ctx,
+    center.x - textW / 2,
+    pillY - pillH / 2,
+    textW,
+    pillH,
+    pillH / 2
+  );
+  ctx.fillStyle = "#be123c";
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, center.x, pillY + 1);
   ctx.restore();
 }
 
@@ -368,21 +628,19 @@ function drawSingleGate(
   ctx.save();
   if (dimmed) ctx.globalAlpha = 0.25;
 
-  // Color palette based on gate type
-  let fillTop = "rgba(14, 165, 233, 0.72)";
-  let fillBot = "rgba(37, 99, 235, 0.88)";
+  let fillTop = "rgba(14, 165, 233, 0.74)";
+  let fillBot = "rgba(37, 99, 235, 0.9)";
   let frameColor = "#38bdf8";
   if (option.isMystery) {
-    fillTop = "rgba(250, 204, 21, 0.78)";
-    fillBot = "rgba(217, 119, 6, 0.9)";
+    fillTop = "rgba(250, 204, 21, 0.8)";
+    fillBot = "rgba(217, 119, 6, 0.92)";
     frameColor = "#fef08a";
   } else if (!option.isPositive) {
-    fillTop = "rgba(244, 63, 94, 0.76)";
-    fillBot = "rgba(190, 18, 60, 0.9)";
+    fillTop = "rgba(244, 63, 94, 0.78)";
+    fillBot = "rgba(190, 18, 60, 0.92)";
     frameColor = "#fda4af";
   }
 
-  // Translucent energy field
   const grad = ctx.createLinearGradient(pL.x, topY, pL.x, pL.y);
   grad.addColorStop(0, fillTop);
   grad.addColorStop(1, fillBot);
@@ -390,12 +648,15 @@ function drawSingleGate(
   drawRoundedRect(ctx, pL.x + 2, topY, Math.max(4, gateW - 4), gateH, 8 * scale);
   ctx.fill();
 
-  // Animated sheen highlight
-  const sheenOffset = ((time * 1.4) % 1) * gateH;
+  const sheenOffset = ((time * 1.1) % 1) * gateH;
   ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
-  ctx.fillRect(pL.x + 4, topY + sheenOffset * 0.65, Math.max(2, gateW - 8), Math.max(3, 12 * scale));
+  ctx.fillRect(
+    pL.x + 4,
+    topY + sheenOffset * 0.65,
+    Math.max(2, gateW - 8),
+    Math.max(3, 12 * scale)
+  );
 
-  // Metallic side pillars & top bar
   const pillarW = Math.max(3, 7 * scale);
   ctx.fillStyle = "#f8fafc";
   ctx.fillRect(pL.x, topY - pillarW * 0.4, pillarW, gateH + pillarW * 0.4);
@@ -403,7 +664,6 @@ function drawSingleGate(
   ctx.fillStyle = frameColor;
   ctx.fillRect(pL.x, topY - pillarW * 0.4, gateW, Math.max(3, 8 * scale));
 
-  // Gate math label
   const fontSize = Math.max(10, Math.round(32 * scale));
   ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "center";
@@ -465,7 +725,6 @@ function drawObstacle(
 
   ctx.save();
   if (obs.kind === "saw") {
-    // Floor rail slot
     if (obs.moving) {
       const railL = projectPoint(obs.baseX - obs.moveAmp, relZ, width, height);
       const railR = projectPoint(obs.baseX + obs.moveAmp, relZ, width, height);
@@ -480,13 +739,11 @@ function drawObstacle(
     const r = Math.max(8, 30 * scale);
     ctx.translate(center.x, center.y - r * 0.55);
 
-    // Shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
     ctx.beginPath();
     ctx.ellipse(0, r * 0.65, r * 0.9, r * 0.25, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Spinning blade teeth
     ctx.rotate(obs.spinAngle);
     const teeth = 10;
     ctx.fillStyle = "#e2e8f0";
@@ -505,7 +762,6 @@ function drawObstacle(
     ctx.fill();
     ctx.stroke();
 
-    // Red center hub
     ctx.fillStyle = "#ef4444";
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
@@ -514,19 +770,57 @@ function drawObstacle(
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.13, 0, Math.PI * 2);
     ctx.fill();
+  } else if (obs.kind === "roller") {
+    // Spiked Rolling Cylinder
+    const pL = projectPoint(obs.x - obs.width / 2, relZ, width, height);
+    const pR = projectPoint(obs.x + obs.width / 2, relZ, width, height);
+    const rw = Math.max(16, pR.x - pL.x);
+    const rh = Math.max(12, 26 * scale);
+    const top = center.y - rh - 4 * scale;
+
+    // Shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, rw * 0.52, rh * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cylinder body
+    const rGrad = ctx.createLinearGradient(pL.x, top, pL.x, top + rh);
+    rGrad.addColorStop(0, "#fca5a5");
+    rGrad.addColorStop(0.35, "#dc2626");
+    rGrad.addColorStop(1, "#7f1d1d");
+    ctx.fillStyle = rGrad;
+    drawRoundedRect(ctx, pL.x, top, rw, rh, rh * 0.45);
+    ctx.fill();
+
+    // Animated metallic spikes along the rolling cylinder
+    const spikeCount = 5;
+    const phaseShift = Math.sin(obs.spinAngle * 0.9) * rh * 0.28;
+    ctx.fillStyle = "#f1f5f9";
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = Math.max(1, 1.5 * scale);
+    for (let i = 0; i < spikeCount; i++) {
+      const sx = pL.x + ((i + 0.5) / spikeCount) * rw;
+      const sy = top + rh * 0.5 + (i % 2 === 0 ? phaseShift : -phaseShift);
+      ctx.beginPath();
+      ctx.moveTo(sx - 4 * scale, sy);
+      ctx.lineTo(sx, sy - 9 * scale);
+      ctx.lineTo(sx + 4 * scale, sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
   } else if (obs.kind === "barrel") {
     const bw = Math.max(10, 34 * scale);
     const bh = Math.max(14, 46 * scale);
     const left = center.x - bw / 2;
     const top = center.y - bh;
 
-    // Shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.3)";
     ctx.beginPath();
     ctx.ellipse(center.x, center.y, bw * 0.6, bw * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Barrel body
     const bGrad = ctx.createLinearGradient(left, top, left + bw, top);
     bGrad.addColorStop(0, "#b91c1c");
     bGrad.addColorStop(0.45, "#ef4444");
@@ -535,24 +829,20 @@ function drawObstacle(
     drawRoundedRect(ctx, left, top, bw, bh, 6 * scale);
     ctx.fill();
 
-    // Warning stripe
     ctx.fillStyle = "#facc15";
     ctx.fillRect(left + 1, top + bh * 0.36, bw - 2, bh * 0.24);
 
-    // Top lid rim
     ctx.fillStyle = "#fca5a5";
     ctx.beginPath();
     ctx.ellipse(center.x, top + 2 * scale, bw * 0.48, bw * 0.15, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Exclamation mark
     ctx.fillStyle = "#0f172a";
     ctx.font = `900 ${Math.max(8, Math.round(16 * scale))}px system-ui`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("!", center.x, top + bh * 0.49);
   } else {
-    // Wall barrier
     const pL = projectPoint(obs.x - obs.width / 2, relZ, width, height);
     const pR = projectPoint(obs.x + obs.width / 2, relZ, width, height);
     const ww = Math.max(12, pR.x - pL.x);
@@ -563,7 +853,6 @@ function drawObstacle(
     drawRoundedRect(ctx, pL.x, top, ww, wh, 5 * scale);
     ctx.fill();
 
-    // Hazard diagonal yellow stripes
     ctx.save();
     drawRoundedRect(ctx, pL.x, top, ww, wh, 5 * scale);
     ctx.clip();
@@ -580,7 +869,6 @@ function drawObstacle(
     }
     ctx.restore();
 
-    // Top cap
     ctx.fillStyle = "#ef4444";
     ctx.fillRect(pL.x, top, ww, Math.max(3, 6 * scale));
   }
@@ -598,17 +886,15 @@ function drawCoin(
   const p = projectPoint(coin.x, relZ, width, height);
   const scale = p.scale;
   const r = Math.max(4, 15 * scale);
-  const bob = Math.sin(time * 5 + coin.bobPhase) * 5 * scale;
-  const spinWidth = Math.max(0.28, Math.abs(Math.cos(time * 4.2 + coin.bobPhase)));
+  const bob = Math.sin(time * 4.5 + coin.bobPhase) * 5 * scale;
+  const spinWidth = Math.max(0.28, Math.abs(Math.cos(time * 3.8 + coin.bobPhase)));
 
   ctx.save();
-  // Ground shadow
   ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
   ctx.beginPath();
   ctx.ellipse(p.x, p.y, r * 0.85, r * 0.28, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Coin body
   ctx.translate(p.x, p.y - r * 1.15 + bob);
   ctx.fillStyle = "#f59e0b";
   ctx.beginPath();
@@ -633,7 +919,8 @@ function drawUnit(
   scale: number,
   bodyColor: string,
   headColor: string,
-  bounce: number
+  bounce: number,
+  lean: number
 ) {
   const r = Math.max(3, 9.5 * scale);
   const h = Math.max(5, 17 * scale);
@@ -645,72 +932,138 @@ function drawUnit(
   ctx.fill();
 
   const by = y - bounce * scale;
+  ctx.save();
+  ctx.translate(x, by);
+  if (lean !== 0) {
+    ctx.rotate(lean * 0.22);
+  }
+
   // Torso capsule
   ctx.fillStyle = bodyColor;
-  drawRoundedRect(ctx, x - r * 0.72, by - h, r * 1.44, h * 0.88, r * 0.6);
+  drawRoundedRect(ctx, -r * 0.72, -h, r * 1.44, h * 0.88, r * 0.6);
   ctx.fill();
 
   // Head
   ctx.fillStyle = headColor;
   ctx.beginPath();
-  ctx.arc(x, by - h - r * 0.35, r * 0.65, 0, Math.PI * 2);
+  ctx.arc(0, -h - r * 0.35, r * 0.65, 0, Math.PI * 2);
   ctx.fill();
 
-  // Highlight dot
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
+  // Helmet / visor gleam
+  ctx.fillStyle = "rgba(255,255,255,0.48)";
   ctx.beginPath();
-  ctx.arc(x - r * 0.2, by - h - r * 0.5, r * 0.2, 0, Math.PI * 2);
+  ctx.arc(-r * 0.2, -h - r * 0.5, r * 0.22, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.restore();
 }
 
 function drawPlayerCrowd(
   ctx: CanvasRenderingContext2D,
   playerX: number,
+  playerLean: number,
   squadCount: number,
   width: number,
   height: number,
   time: number,
-  phase: GamePhase
+  phase: GamePhase,
+  hasShield: boolean,
+  magnetActive: boolean,
+  comboCount: number
 ) {
   const center = projectPoint(playerX, 0, width, height);
   const visibleCount = Math.min(110, Math.max(1, squadCount));
   const goldenAngle = 2.3999632;
   const spread = Math.min(68, 12 + Math.sqrt(visibleCount) * 6.2);
 
-  // Compute positions and sort back-to-front by Y
+  // Ground Aura for Magnet or Fever Combo
+  if (magnetActive || comboCount >= 3) {
+    ctx.save();
+    const auraRadius = spread + 16 + Math.sin(time * 8) * 4;
+    const auraGrad = ctx.createRadialGradient(
+      center.x,
+      center.y,
+      spread * 0.3,
+      center.x,
+      center.y,
+      auraRadius
+    );
+    if (magnetActive) {
+      auraGrad.addColorStop(0, "rgba(250, 204, 21, 0.05)");
+      auraGrad.addColorStop(0.7, "rgba(245, 158, 11, 0.35)");
+      auraGrad.addColorStop(1, "rgba(219, 39, 119, 0)");
+    } else {
+      auraGrad.addColorStop(0, "rgba(56, 189, 248, 0.08)");
+      auraGrad.addColorStop(0.75, "rgba(250, 204, 21, 0.34)");
+      auraGrad.addColorStop(1, "rgba(250, 204, 21, 0)");
+    }
+    ctx.fillStyle = auraGrad;
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y, auraRadius, auraRadius * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   const units: { x: number; y: number; bounce: number; scale: number }[] = [];
   for (let i = 0; i < visibleCount; i++) {
     const ratio = visibleCount === 1 ? 0 : Math.sqrt(i / visibleCount);
     const angle = i * goldenAngle;
     const dx = Math.cos(angle) * ratio * spread;
     const dy = Math.sin(angle) * ratio * spread * 0.48;
-    const bounceSpeed = phase === "ready" ? 4.5 : 13;
-    const bounceAmp = phase === "ready" ? 2.5 : 6.5;
+    const bounceSpeed = phase === "ready" ? 4.2 : 10.5;
+    const bounceAmp = phase === "ready" ? 2.5 : 5.8;
     const bounce = Math.abs(Math.sin(time * bounceSpeed + i * 0.7)) * bounceAmp;
     units.push({
       x: center.x + dx,
       y: center.y + dy,
       bounce,
-      scale: 0.92 + (dy / 160),
+      scale: 0.92 + dy / 160,
     });
   }
 
   units.sort((a, b) => a.y - b.y);
+  const bodyCol = comboCount >= 3 ? "#0ea5e9" : "#0284c7";
+  const headCol = comboCount >= 3 ? "#7dd3fc" : "#38bdf8";
   for (const u of units) {
-    drawUnit(ctx, u.x, u.y, u.scale, "#0284c7", "#38bdf8", u.bounce);
+    drawUnit(ctx, u.x, u.y, u.scale, bodyCol, headCol, u.bounce, playerLean);
   }
 
-  // Crisp floating squad count pill above crowd
+  // Translucent Protective Shield Dome when Shield Power-Up is active
+  if (hasShield) {
+    ctx.save();
+    const domeR = spread + 18;
+    const domeGrad = ctx.createRadialGradient(
+      center.x - domeR * 0.25,
+      center.y - domeR * 0.45,
+      domeR * 0.1,
+      center.x,
+      center.y - 12,
+      domeR
+    );
+    domeGrad.addColorStop(0, "rgba(224, 242, 254, 0.28)");
+    domeGrad.addColorStop(0.75, "rgba(56, 189, 248, 0.18)");
+    domeGrad.addColorStop(1, "rgba(14, 165, 233, 0.5)");
+    ctx.fillStyle = domeGrad;
+    ctx.beginPath();
+    ctx.ellipse(center.x, center.y - 10, domeR, domeR * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.9)";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Floating squad count pill
   const pillY = center.y - spread * 0.5 - 46;
   const label = `${squadCount}`;
   ctx.save();
   ctx.font = "900 18px system-ui, -apple-system, sans-serif";
   const textW = Math.max(36, ctx.measureText(label).width + 24);
   drawRoundedRect(ctx, center.x - textW / 2, pillY - 15, textW, 30, 15);
-  ctx.fillStyle = "#0284c7";
+  ctx.fillStyle = hasShield ? "#0ea5e9" : "#0284c7";
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = "#ffffff";
+  ctx.strokeStyle = comboCount >= 3 ? "#fde047" : "#ffffff";
   ctx.stroke();
 
   ctx.fillStyle = "#ffffff";
@@ -727,35 +1080,38 @@ function drawEncounter(
   width: number,
   height: number,
   time: number,
-  clashPulse: number
+  clashPulse: number,
+  hitFlash: number
 ) {
   const center = projectPoint(0, relZ, width, height);
   const scale = center.scale;
 
   if (enc.isBoss) {
-    const pulse = 1 + Math.sin(clashPulse * 25) * 0.05;
-    const size = Math.max(20, 86 * scale * pulse);
-    const bounce = Math.abs(Math.sin(time * 5)) * 7 * scale;
+    const pulse = 1 + Math.sin(clashPulse * 20) * 0.05;
+    const size = Math.max(20, 88 * scale * pulse);
+    const bounce = Math.abs(Math.sin(time * 4.5)) * 7 * scale;
 
     ctx.save();
-    // Menacing shadow
     ctx.fillStyle = "rgba(15, 23, 42, 0.38)";
     ctx.beginPath();
     ctx.ellipse(center.x, center.y, size * 0.65, size * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const by = center.y - bounce;
-    // Giant Armored Boss Body
-    const bodyGrad = ctx.createLinearGradient(
-      center.x - size * 0.5,
-      by - size * 1.1,
-      center.x + size * 0.5,
-      by
-    );
-    bodyGrad.addColorStop(0, "#dc2626");
-    bodyGrad.addColorStop(0.5, "#991b1b");
-    bodyGrad.addColorStop(1, "#450a0a");
-    ctx.fillStyle = bodyGrad;
+    if (hitFlash > 0) {
+      ctx.fillStyle = "#ffffff";
+    } else {
+      const bodyGrad = ctx.createLinearGradient(
+        center.x - size * 0.5,
+        by - size * 1.1,
+        center.x + size * 0.5,
+        by
+      );
+      bodyGrad.addColorStop(0, "#dc2626");
+      bodyGrad.addColorStop(0.5, "#991b1b");
+      bodyGrad.addColorStop(1, "#450a0a");
+      ctx.fillStyle = bodyGrad;
+    }
     drawRoundedRect(
       ctx,
       center.x - size * 0.5,
@@ -766,20 +1122,17 @@ function drawEncounter(
     );
     ctx.fill();
 
-    // Shoulder armor plates
     ctx.fillStyle = "#f59e0b";
     ctx.beginPath();
     ctx.arc(center.x - size * 0.48, by - size * 0.78, size * 0.22, 0, Math.PI * 2);
     ctx.arc(center.x + size * 0.48, by - size * 0.78, size * 0.22, 0, Math.PI * 2);
     ctx.fill();
 
-    // Boss Head
-    ctx.fillStyle = "#ef4444";
+    ctx.fillStyle = hitFlash > 0 ? "#fecaca" : "#ef4444";
     ctx.beginPath();
     ctx.arc(center.x, by - size * 1.22, size * 0.34, 0, Math.PI * 2);
     ctx.fill();
 
-    // Horns
     ctx.fillStyle = "#fde047";
     ctx.beginPath();
     ctx.moveTo(center.x - size * 0.22, by - size * 1.45);
@@ -795,15 +1148,13 @@ function drawEncounter(
     ctx.closePath();
     ctx.fill();
 
-    // Glowing angry eyes
     ctx.fillStyle = "#fef08a";
     ctx.beginPath();
     ctx.arc(center.x - size * 0.12, by - size * 1.24, size * 0.07, 0, Math.PI * 2);
     ctx.arc(center.x + size * 0.12, by - size * 1.24, size * 0.07, 0, Math.PI * 2);
     ctx.fill();
 
-    // Boss HP Bar
-    const barW = Math.max(60, 125 * scale);
+    const barW = Math.max(60, 128 * scale);
     const barH = Math.max(8, 14 * scale);
     const barY = by - size * 1.88;
     const hpRatio = Math.max(0, enc.hp / enc.maxHp);
@@ -837,9 +1188,11 @@ function drawEncounter(
 
     ctx.restore();
   } else {
-    // Red Enemy Army swarm
     const ratio = enc.hp / enc.maxHp;
-    const visibleEnemies = Math.min(80, Math.max(1, Math.ceil(enc.initialEnemyCount * ratio)));
+    const visibleEnemies = Math.min(
+      80,
+      Math.max(1, Math.ceil(enc.initialEnemyCount * ratio))
+    );
     const goldenAngle = 2.3999632;
     const spread = Math.min(72, 14 + Math.sqrt(visibleEnemies) * 6.5) * scale;
 
@@ -849,22 +1202,28 @@ function drawEncounter(
       const angle = i * goldenAngle;
       const dx = Math.cos(angle) * r * spread;
       const dy = Math.sin(angle) * r * spread * 0.45;
-      const bounce = Math.abs(Math.sin(time * 9 + i * 0.9)) * 4.5;
+      const bounce = Math.abs(Math.sin(time * 7.5 + i * 0.9)) * 4.5;
       units.push({ x: center.x + dx, y: center.y + dy, bounce });
     }
     units.sort((a, b) => a.y - b.y);
     for (const u of units) {
-      drawUnit(ctx, u.x, u.y, scale * 0.96, "#dc2626", "#f87171", u.bounce);
+      drawUnit(ctx, u.x, u.y, scale * 0.96, "#dc2626", "#f87171", u.bounce, 0);
     }
 
-    // Red count pill
     const pillY = center.y - spread * 0.5 - 38 * scale;
     const label = `${Math.ceil(enc.hp)}`;
     ctx.save();
     ctx.font = `900 ${Math.max(11, Math.round(18 * scale))}px system-ui`;
     const textW = Math.max(30, ctx.measureText(label).width + 20 * scale);
     const pillH = Math.max(18, 28 * scale);
-    drawRoundedRect(ctx, center.x - textW / 2, pillY - pillH / 2, textW, pillH, pillH / 2);
+    drawRoundedRect(
+      ctx,
+      center.x - textW / 2,
+      pillY - pillH / 2,
+      textW,
+      pillH,
+      pillH / 2
+    );
     ctx.fillStyle = "#dc2626";
     ctx.fill();
     ctx.lineWidth = 2;

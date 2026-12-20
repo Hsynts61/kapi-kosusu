@@ -105,6 +105,9 @@ export function GameShell() {
     enemyName: "DÜŞMAN ORDUSU",
     isBossLevel: false,
     bonusMultiplier: 1,
+    hasShield: false,
+    magnetSeconds: 0,
+    comboCount: 0,
   });
 
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);

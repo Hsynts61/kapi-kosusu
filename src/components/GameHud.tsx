@@ -1,6 +1,16 @@
 "use client";
 
-import { Coins, Crown, Flame, Trophy, Volume2, VolumeX } from "lucide-react";
+import {
+  Coins,
+  Crown,
+  Flame,
+  Magnet,
+  Shield,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Zap,
+} from "lucide-react";
 import type { HudSnapshot } from "@/game/types";
 
 interface GameHudProps {
@@ -22,13 +32,15 @@ export function GameHud({
     ? `SONSUZ #${hud.levelNumber - 20}`
     : `BÖLÜM ${hud.levelNumber}`;
 
-  const displayedCoins =
-    hud.phase === "running" || hud.phase === "clashing" || hud.phase === "bonus"
-      ? totalCoins + hud.runCoins
-      : totalCoins;
+  const isActiveRun =
+    hud.phase === "running" ||
+    hud.phase === "clashing" ||
+    hud.phase === "bonus";
+
+  const displayedCoins = isActiveRun ? totalCoins + hud.runCoins : totalCoins;
 
   return (
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 px-3 pt-3">
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-1.5 px-3 pt-3">
       {/* Top Bar */}
       <div className="flex items-center justify-between gap-2">
         {/* Coins Pill */}
@@ -101,10 +113,36 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Live Score pill during active run */}
-      {(hud.phase === "running" || hud.phase === "clashing" || hud.phase === "bonus") && (
-        <div className="mx-auto rounded-full bg-slate-900/60 px-3 py-0.5 text-[11px] font-bold text-sky-200 backdrop-blur-sm">
-          Skor: <span className="font-black text-white tabular-nums">{hud.score.toLocaleString("tr-TR")}</span>
+      {/* Live Score & Active Buffs/Combo Pills */}
+      {isActiveRun && (
+        <div className="mx-auto flex flex-wrap items-center justify-center gap-1.5">
+          <div className="rounded-full bg-slate-900/65 px-3 py-0.5 text-[11px] font-bold text-sky-200 backdrop-blur-sm">
+            Skor:{" "}
+            <span className="font-black text-white tabular-nums">
+              {hud.score.toLocaleString("tr-TR")}
+            </span>
+          </div>
+
+          {hud.hasShield && (
+            <div className="flex items-center gap-1 rounded-full bg-sky-500/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-sky-200/70">
+              <Shield className="h-3 w-3" />
+              <span>KALKAN</span>
+            </div>
+          )}
+
+          {hud.magnetSeconds > 0 && (
+            <div className="flex items-center gap-1 rounded-full bg-amber-500/90 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow ring-1 ring-amber-200/70">
+              <Magnet className="h-3 w-3" />
+              <span className="tabular-nums">{hud.magnetSeconds}s</span>
+            </div>
+          )}
+
+          {hud.comboCount >= 2 && (
+            <div className="flex items-center gap-0.5 rounded-full bg-emerald-500/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-emerald-200/70">
+              <Zap className="h-3 w-3" />
+              <span>{hud.comboCount}x KOMBO</span>
+            </div>
+          )}
         </div>
       )}
     </header>
