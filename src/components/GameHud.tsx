@@ -1,0 +1,112 @@
+"use client";
+
+import { Coins, Crown, Flame, Trophy, Volume2, VolumeX } from "lucide-react";
+import type { HudSnapshot } from "@/game/types";
+
+interface GameHudProps {
+  hud: HudSnapshot;
+  totalCoins: number;
+  muted: boolean;
+  onToggleMute: () => void;
+  onOpenLeaderboard: () => void;
+}
+
+export function GameHud({
+  hud,
+  totalCoins,
+  muted,
+  onToggleMute,
+  onOpenLeaderboard,
+}: GameHudProps) {
+  const levelLabel = hud.isEndless
+    ? `SONSUZ #${hud.levelNumber - 20}`
+    : `BÖLÜM ${hud.levelNumber}`;
+
+  const displayedCoins =
+    hud.phase === "running" || hud.phase === "clashing" || hud.phase === "bonus"
+      ? totalCoins + hud.runCoins
+      : totalCoins;
+
+  return (
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 px-3 pt-3">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2">
+        {/* Coins Pill */}
+        <div
+          id="hud-coins"
+          className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-slate-900/75 px-3 py-1.5 text-amber-300 shadow-lg ring-1 ring-white/15 backdrop-blur-md"
+        >
+          <Coins className="h-4 w-4 shrink-0 text-amber-400" />
+          <span className="text-sm font-black tracking-tight text-white tabular-nums">
+            {displayedCoins.toLocaleString("tr-TR")}
+          </span>
+        </div>
+
+        {/* Center Level Pill */}
+        <div className="flex flex-col items-center">
+          <div className="flex items-center gap-1.5 rounded-full bg-slate-900/80 px-3.5 py-1 text-xs font-black tracking-wider text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
+            {hud.isEndless ? (
+              <Flame className="h-3.5 w-3.5 text-orange-400" />
+            ) : hud.isBossLevel ? (
+              <Crown className="h-3.5 w-3.5 text-rose-400" />
+            ) : null}
+            <span>{levelLabel}</span>
+            {hud.isBossLevel && (
+              <span className="rounded bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                BOSS
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right Controls: Leaderboard & Sound */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            id="btn-leaderboard"
+            type="button"
+            onClick={onOpenLeaderboard}
+            aria-label="En İyiler Liderlik Tablosu"
+            title="En İyiler (Top 50)"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/75 text-amber-400 shadow-lg ring-1 ring-white/15 backdrop-blur-md transition active:scale-90 hover:bg-slate-800"
+          >
+            <Trophy className="h-4 w-4" />
+          </button>
+          <button
+            id="btn-sound-toggle"
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? "Sesi Aç" : "Sesi Kapat"}
+            title={muted ? "Sesi Aç" : "Sesi Kapat"}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/75 text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md transition active:scale-90 hover:bg-slate-800"
+          >
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-rose-400" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-sky-400" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Track Progress Bar */}
+      <div className="mx-auto flex w-full max-w-[230px] items-center gap-2">
+        <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/65 p-0.5 ring-1 ring-white/20 backdrop-blur-sm">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width] duration-100"
+            style={{ width: `${Math.round(hud.progress * 100)}%` }}
+          />
+        </div>
+        <div className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-black text-white shadow ring-1 ring-white/40">
+          {hud.isBossLevel ? "B" : "!"}
+        </div>
+      </div>
+
+      {/* Live Score pill during active run */}
+      {(hud.phase === "running" || hud.phase === "clashing" || hud.phase === "bonus") && (
+        <div className="mx-auto rounded-full bg-slate-900/60 px-3 py-0.5 text-[11px] font-bold text-sky-200 backdrop-blur-sm">
+          Skor: <span className="font-black text-white tabular-nums">{hud.score.toLocaleString("tr-TR")}</span>
+        </div>
+      )}
+    </header>
+  );
+}

@@ -1,0 +1,17 @@
+-- Kapı Koşusu (Math Gate Crowd Runner) — Neon Postgres Şeması
+-- Bu tablo API ilk çağrıldığında otomatik olarak da oluşturulur.
+
+CREATE TABLE IF NOT EXISTS players (
+  player_id TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  current_level INTEGER NOT NULL DEFAULT 1,
+  coins INTEGER NOT NULL DEFAULT 0,
+  high_score INTEGER NOT NULL DEFAULT 0,
+  upgrade_squad INTEGER NOT NULL DEFAULT 1,
+  upgrade_income INTEGER NOT NULL DEFAULT 1,
+  upgrade_power INTEGER NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_players_leaderboard
+  ON players (high_score DESC, current_level DESC, updated_at ASC);
