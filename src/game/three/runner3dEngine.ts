@@ -2145,23 +2145,37 @@ export class Runner3DEngine {
     }
     this.enemyPool.updatePoses(enemyPoses);
 
-    // 3. Smooth Dynamic 3D Camera (widens during Boss Battle!)
-    const isBoss = this.phase === "clashing";
-    const desiredCamY = isBoss ? 12.2 : 9.4;
-    const desiredCamZ = this.playerZ + (isBoss ? 14.5 : 11.4);
-    const desiredCamX = this.playerX * 0.32;
+    // 3. Smooth Dynamic 3D Camera (Cinematic 3D Hero Orbit on Entry Screen, widens during Boss Battle!)
+    if (this.phase === "ready") {
+      // Dramatic low-angle 3D hero orbit showcasing the 3D squad, rifles, biome & glowing gates
+      const orbitAngle = Math.sin(this.elapsedTime * 0.45) * 0.65;
+      const radius = 8.4;
+      const desiredCamX = Math.sin(orbitAngle) * radius;
+      const desiredCamZ = this.playerZ + Math.cos(orbitAngle) * radius;
+      const desiredCamY = 4.6 + Math.sin(this.elapsedTime * 0.7) * 0.45;
 
-    const sx =
-      this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
-    const sy =
-      this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+      this.camera.position.x += (desiredCamX - this.camera.position.x) * Math.min(1, dt * 4);
+      this.camera.position.y += (desiredCamY - this.camera.position.y) * Math.min(1, dt * 4);
+      this.camera.position.z += (desiredCamZ - this.camera.position.z) * Math.min(1, dt * 4);
+      this.camera.lookAt(0, 1.35, this.playerZ - 6.5);
+    } else {
+      const isBoss = this.phase === "clashing";
+      const desiredCamY = isBoss ? 12.2 : 9.4;
+      const desiredCamZ = this.playerZ + (isBoss ? 14.5 : 11.4);
+      const desiredCamX = this.playerX * 0.32;
 
-    this.camera.position.x += (desiredCamX - this.camera.position.x) * Math.min(1, dt * 8);
-    this.camera.position.y += (desiredCamY - this.camera.position.y) * Math.min(1, dt * 5);
-    this.camera.position.z = desiredCamZ;
-    this.camera.position.x += sx;
-    this.camera.position.y += sy;
-    this.camera.lookAt(this.playerX * 0.2, isBoss ? 2.0 : 1.1, this.playerZ - 14);
+      const sx =
+        this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+      const sy =
+        this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+
+      this.camera.position.x += (desiredCamX - this.camera.position.x) * Math.min(1, dt * 7);
+      this.camera.position.y += (desiredCamY - this.camera.position.y) * Math.min(1, dt * 5);
+      this.camera.position.z += (desiredCamZ - this.camera.position.z) * Math.min(1, dt * 7);
+      this.camera.position.x += sx;
+      this.camera.position.y += sy;
+      this.camera.lookAt(this.playerX * 0.2, isBoss ? 2.0 : 1.1, this.playerZ - 14);
+    }
 
     // Keep shadow-casting directional light following the squad
     this.dirLight.position.set(this.playerX + 12, 26, this.playerZ + 14);

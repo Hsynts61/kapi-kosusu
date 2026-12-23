@@ -1004,13 +1004,26 @@ export class Mob3DEngine {
     this.redPool.updatePoses(redPoses);
     this.yellowChampPool.updatePoses(yellowPoses);
 
-    // Camera shake
-    const sx =
-      this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
-    const sy =
-      this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
-    this.camera.position.set(sx, 23 + sy, 21.5);
-    this.camera.lookAt(0, 0, -1.5);
+    // Camera (Cinematic 3D Hero Orbit on Entry Screen, swoops to Isometric Arena on Start!)
+    if (this.phase === "ready") {
+      const orbit = Math.sin(this.elapsedTime * 0.42) * 0.55;
+      const desiredX = Math.sin(orbit) * 11.5;
+      const desiredY = 12.5 + Math.sin(this.elapsedTime * 0.65) * 0.9;
+      const desiredZ = 18.5 + Math.cos(orbit) * 3.5;
+      this.camera.position.x += (desiredX - this.camera.position.x) * 0.06;
+      this.camera.position.y += (desiredY - this.camera.position.y) * 0.06;
+      this.camera.position.z += (desiredZ - this.camera.position.z) * 0.06;
+      this.camera.lookAt(0, 1.2, 1.5);
+    } else {
+      const sx =
+        this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+      const sy =
+        this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+      this.camera.position.x += (sx - this.camera.position.x) * 0.14;
+      this.camera.position.y += (23 + sy - this.camera.position.y) * 0.12;
+      this.camera.position.z += (21.5 - this.camera.position.z) * 0.12;
+      this.camera.lookAt(0, 0, -1.5);
+    }
   }
 
   private finishRun(won: boolean): void {
