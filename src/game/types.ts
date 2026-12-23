@@ -208,6 +208,8 @@ export interface HudSnapshot {
   powerBoostSeconds: number;
   comboCount: number;
   ultiCharge: number; // 0 to 100
+  weaponName?: string;
+  biomeName?: string;
 }
 
 export interface RunSummary {

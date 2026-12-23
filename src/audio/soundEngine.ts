@@ -12,6 +12,7 @@ class SoundEngine {
   private listenersAttached = false;
   private lastClashSoundAt = 0;
   private lastCoinSoundAt = 0;
+  private lastShootSoundAt = 0;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -208,6 +209,36 @@ class SoundEngine {
     gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.08);
+  }
+
+  public playShoot(isLaser = false): void {
+    const audio = this.getOutput();
+    if (!audio) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastShootSoundAt < 110) return;
+    this.lastShootSoundAt = nowMs;
+
+    const { ctx, out } = audio;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    if (isLaser) {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(1150, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.08);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    } else {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(320 + Math.random() * 80, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.055);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    }
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.09);
   }
 
   public playGatePositive(): void {

@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Flame } from "lucide-react";
 import { soundEngine } from "@/audio/soundEngine";
-import { GameEngine } from "@/game/engine";
-import {
-  MobControlEngine,
-  type MobControlConfig,
-} from "@/game/mobControl/mobEngine";
+import type { MobControlConfig } from "@/game/mobControl/mobEngine";
+import { Mob3DEngine } from "@/game/three/mob3dEngine";
+import { Runner3DEngine } from "@/game/three/runner3dEngine";
 import type { HudSnapshot, PlayerConfig, RunSummary } from "@/game/types";
 import {
   countUnclaimedDailyRewards,
@@ -157,8 +155,8 @@ const INITIAL_SSR_DAILY: DailyState = {
 
 export function GameShell() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const runnerEngineRef = useRef<GameEngine | null>(null);
-  const cannonEngineRef = useRef<MobControlEngine | null>(null);
+  const runnerEngineRef = useRef<Runner3DEngine | null>(null);
+  const cannonEngineRef = useRef<Mob3DEngine | null>(null);
 
   const [mode, setMode] = useState<GameMode>("runner");
   const modeRef = useRef<GameMode>("runner");
@@ -357,7 +355,7 @@ export function GameShell() {
     };
 
     if (mode === "runner") {
-      const engine = new GameEngine(canvas, buildRunnerConfig(activeProfile), {
+      const engine = new Runner3DEngine(canvas, buildRunnerConfig(activeProfile), {
         onHudUpdate: (snapshot) => setHud(snapshot),
         onRunComplete: handleComplete,
       });
@@ -368,7 +366,7 @@ export function GameShell() {
         runnerEngineRef.current = null;
       };
     } else {
-      const engine = new MobControlEngine(
+      const engine = new Mob3DEngine(
         canvas,
         buildCannonConfig(activeProfile),
         {
@@ -596,8 +594,9 @@ export function GameShell() {
           className="pointer-events-none absolute left-1/2 top-1.5 z-50 hidden h-1.5 w-20 -translate-x-1/2 rounded-full bg-slate-950/50 sm:block"
         />
 
-        {/* 60 FPS HTML5 Canvas */}
+        {/* 60 FPS Three.js 3D WebGL Canvas */}
         <canvas
+          key={mode}
           ref={canvasRef}
           id="game-canvas"
           className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"

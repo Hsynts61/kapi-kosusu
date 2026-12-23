@@ -81,9 +81,9 @@ export function GameHud({
               <Crown className="h-3.5 w-3.5 text-rose-400" />
             ) : null}
             <span>{levelLabel}</span>
-            {mode === "runner" && hud.isBossLevel && (
-              <span className="rounded bg-rose-500 px-1 py-0.5 text-[9px] font-black text-white">
-                BOSS
+            {hud.biomeName && (
+              <span className="rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-200">
+                {hud.biomeName}
               </span>
             )}
           </div>
@@ -144,6 +144,12 @@ export function GameHud({
               {hud.score.toLocaleString("tr-TR")}
             </span>
           </div>
+
+          {mode === "runner" && hud.weaponName && (
+            <div className="rounded-full bg-amber-500/85 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow ring-1 ring-white/40">
+              {hud.weaponName}
+            </div>
+          )}
 
           {mode === "cannon" && (
             <div className="rounded-full bg-sky-600/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-white/30">
