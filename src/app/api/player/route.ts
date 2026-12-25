@@ -4,6 +4,10 @@ import {
   sanitizeAvatar,
   sanitizeCannon,
   sanitizeCannonList,
+  sanitizeClaimedChapters,
+  sanitizeHero,
+  sanitizeHeroList,
+  sanitizeLevelStars,
   sanitizePlayerPayload,
   sanitizeSkin,
   sanitizeSkinList,
@@ -29,6 +33,10 @@ function mapRowToProfile(row: Record<string, unknown>): PlayerProfile {
     unlocked_cannons: sanitizeCannonList(row.unlocked_cannons),
     equipped_skin: sanitizeSkin(row.equipped_skin),
     unlocked_skins: sanitizeSkinList(row.unlocked_skins),
+    equipped_hero: sanitizeHero(row.equipped_hero),
+    unlocked_heroes: sanitizeHeroList(row.unlocked_heroes),
+    level_stars: sanitizeLevelStars(row.level_stars),
+    claimed_chapters: sanitizeClaimedChapters(row.claimed_chapters),
     updated_at: row.updated_at
       ? new Date(row.updated_at as string).toISOString()
       : undefined,
@@ -77,6 +85,10 @@ export async function GET(request: NextRequest) {
         unlocked_cannons,
         equipped_skin,
         unlocked_skins,
+        equipped_hero,
+        unlocked_heroes,
+        level_stars,
+        claimed_chapters,
         updated_at
       FROM players
       WHERE player_id = ${playerId}
@@ -138,6 +150,9 @@ export async function POST(request: NextRequest) {
 
     const cannonsCsv = sanitized.unlocked_cannons.join(",");
     const skinsCsv = sanitized.unlocked_skins.join(",");
+    const heroesCsv = sanitized.unlocked_heroes.join(",");
+    const starsJson = JSON.stringify(sanitized.level_stars);
+    const chaptersCsv = sanitized.claimed_chapters.join(",");
 
     const rows = await sql`
       INSERT INTO players (
@@ -158,6 +173,10 @@ export async function POST(request: NextRequest) {
         unlocked_cannons,
         equipped_skin,
         unlocked_skins,
+        equipped_hero,
+        unlocked_heroes,
+        level_stars,
+        claimed_chapters,
         updated_at
       )
       VALUES (
@@ -178,6 +197,10 @@ export async function POST(request: NextRequest) {
         ${cannonsCsv},
         ${sanitized.equipped_skin},
         ${skinsCsv},
+        ${sanitized.equipped_hero},
+        ${heroesCsv},
+        ${starsJson},
+        ${chaptersCsv},
         NOW()
       )
       ON CONFLICT (player_id) DO UPDATE SET
@@ -197,6 +220,10 @@ export async function POST(request: NextRequest) {
         unlocked_cannons = EXCLUDED.unlocked_cannons,
         equipped_skin = EXCLUDED.equipped_skin,
         unlocked_skins = EXCLUDED.unlocked_skins,
+        equipped_hero = EXCLUDED.equipped_hero,
+        unlocked_heroes = EXCLUDED.unlocked_heroes,
+        level_stars = EXCLUDED.level_stars,
+        claimed_chapters = EXCLUDED.claimed_chapters,
         updated_at = NOW()
       RETURNING
         player_id,
@@ -216,6 +243,10 @@ export async function POST(request: NextRequest) {
         unlocked_cannons,
         equipped_skin,
         unlocked_skins,
+        equipped_hero,
+        unlocked_heroes,
+        level_stars,
+        claimed_chapters,
         updated_at
     `;
 

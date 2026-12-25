@@ -165,12 +165,18 @@ export class Runner3DEngine {
 
   // Dynamic level group
   private worldGroup = new THREE.Group();
+  private heroGroup = new THREE.Group();
   private shieldDome: THREE.Mesh;
   private crowdBadge: {
     sprite: THREE.Sprite;
     canvas: HTMLCanvasElement;
     texture: THREE.CanvasTexture;
   };
+
+  // Special Hero state
+  private heroShieldCharges = 0;
+  private heroSkillTimer = 2.2;
+  private hitVignetteTimer = 0;
 
   // Boss 3D object
   private bossGroup: THREE.Group | null = null;
@@ -286,6 +292,7 @@ export class Runner3DEngine {
     this.scene.add(this.dirLight.target);
 
     this.scene.add(this.worldGroup);
+    this.scene.add(this.heroGroup);
 
     // 3D Articulated Soldier Pools
     this.playerPool = new SoldierPool3D(
@@ -433,16 +440,100 @@ export class Runner3DEngine {
     this.shakeTime = 0;
     this.bossHitFlash = 0;
     this.bossPhase2Triggered = false;
+    this.hitVignetteTimer = 0;
+    this.heroShieldCharges = config.heroId === "tank" || !config.heroId ? 2 : 0;
+    this.heroSkillTimer = 2.2;
     this.particles.clear();
 
+    this.rebuildHeroMesh();
     this.buildLevel(config.levelNumber);
     this.updateCrowdBadge();
     this.emitHud(true);
   }
 
+  private rebuildHeroMesh(): void {
+    while (this.heroGroup.children.length > 0) {
+      this.heroGroup.remove(this.heroGroup.children[0]);
+    }
+    const hid = this.config.heroId ?? "tank";
+    const bodyHex = hid === "rocket" ? 0xdc2626 : hid === "knight" ? 0xca8a04 : 0x0284c7;
+    const accentHex = hid === "rocket" ? 0xfb923c : hid === "knight" ? 0xfef08a : 0x7dd3fc;
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, metalness: 0.35, roughness: 0.35 });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: accentHex,
+      emissive: accentHex,
+      emissiveIntensity: 0.3,
+      roughness: 0.25,
+    });
+
+    // Heroic oversized armored torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.95, 0.56), bodyMat);
+    torso.position.y = 0.95;
+    torso.castShadow = true;
+    this.heroGroup.add(torso);
+
+    // Shoulder pads
+    const padL = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), accentMat);
+    padL.position.set(-0.54, 1.25, 0);
+    const padR = padL.clone();
+    padR.position.x = 0.54;
+    this.heroGroup.add(padL, padR);
+
+    // Helmet + glowing visor
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), accentMat);
+    head.position.y = 1.68;
+    this.heroGroup.add(head);
+
+    const visor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.16, 0.16),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    visor.position.set(0, 1.7, -0.32);
+    this.heroGroup.add(visor);
+
+    // Legs
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.5, 0.28), legMat);
+    legL.position.set(-0.22, 0.25, 0);
+    const legR = legL.clone();
+    legR.position.x = 0.22;
+    this.heroGroup.add(legL, legR);
+
+    // Signature Hero Gear
+    if (hid === "tank") {
+      // Giant translucent front energy shield
+      const shield = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 1.25, 0.12),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+      );
+      shield.position.set(0, 1.0, -0.58);
+      this.heroGroup.add(shield);
+    } else if (hid === "rocket") {
+      // Shoulder-mounted 3D Rocket Launcher
+      const launcher = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.2, 0.22, 1.35, 10),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
+      );
+      launcher.rotation.x = Math.PI / 2;
+      launcher.position.set(0.55, 1.35, -0.35);
+      this.heroGroup.add(launcher);
+    } else {
+      // Golden Energy Greatsword
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 1.4, 0.26),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      blade.position.set(0.65, 1.25, -0.35);
+      blade.rotation.x = -0.35;
+      this.heroGroup.add(blade);
+    }
+  }
+
   public updateReadySquad(config: PlayerConfig): void {
     this.config = config;
     this.playerPool.setColors(config.unitBodyColor, config.unitHeadColor);
+    this.rebuildHeroMesh();
     if (this.phase === "ready") {
       this.squadCount = config.startingSquad;
       this.updateCrowdBadge();
@@ -699,30 +790,30 @@ export class Runner3DEngine {
       this.spawnGatePair(z, lvl, gateIdx, rng);
 
       const midZ = z - gateSpacing * 0.5;
-      if (midZ > -this.trackLength + 12) {
-        // Golden Weapon Upgrade Barrel (at least 2 per level!)
-        if (gateIdx === 0 || gateIdx === 2 || rng() < 0.35) {
-          const bx = (rng() < 0.5 ? -1 : 1) * (1.2 + rng() * 1.4);
-          this.spawnBarrel("weapon", bx, midZ + 2, 10 + lvl * 3);
+      if (midZ > -this.trackLength + 14) {
+        // Golden Weapon Upgrade Barrel cleanly separated from gates
+        if (gateIdx === 0 || gateIdx === 2 || rng() < 0.34) {
+          const bx = (rng() < 0.5 ? -1 : 1) * (1.3 + rng() * 1.3);
+          this.spawnBarrel("weapon", bx, midZ, 10 + lvl * 3);
         }
 
-        // Round 3D Golden ? Mystery Orb!
+        // Round 3D Golden ? Mystery Orb
         if (gateIdx === 1 || rng() < 0.35) {
-          this.spawnOrb("mystery", (rng() - 0.5) * 5.2, midZ - 2, 0);
+          this.spawnOrb("mystery", (rng() - 0.5) * 4.8, midZ - 3.5, 0);
         } else if (rng() < 0.3) {
-          this.spawnOrb(rng() < 0.55 ? "shield" : "magnet", (rng() - 0.5) * 5.0, midZ - 2, 0);
+          this.spawnOrb(rng() < 0.55 ? "shield" : "magnet", (rng() - 0.5) * 4.8, midZ - 3.5, 0);
         }
 
-        // Hazard: Explosive Red Barrel, Spinning 3D Saw, or Enemy Patrol!
+        // Hazard cleanly spaced away from weapon barrel
         const hazRoll = rng();
         if (hazRoll < 0.35) {
-          const ex = (rng() - 0.5) * 4.8;
-          this.spawnBarrel("explosive", ex, midZ - 4, 8 + lvl * 2);
+          const ex = (rng() - 0.5) * 4.6;
+          this.spawnBarrel("explosive", ex, midZ - 5.5, 8 + lvl * 2);
         } else if (hazRoll < 0.68) {
-          this.spawnSaw(midZ - 4, lvl, rng);
+          this.spawnSaw(midZ - 5.5, lvl, rng);
         } else {
           const px = (rng() < 0.5 ? -1 : 1) * 1.8;
-          this.spawnPatrol(px, midZ - 4, Math.round(6 + lvl * 2.2));
+          this.spawnPatrol(px, midZ - 5.5, Math.round(6 + lvl * 2.2));
         }
 
         // Coin line
@@ -1629,7 +1720,64 @@ export class Runner3DEngine {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
       if (this.shakeTime === 0) this.shakeIntensity = 0;
     }
+    if (this.hitVignetteTimer > 0) this.hitVignetteTimer = Math.max(0, this.hitVignetteTimer - dt);
     if (this.bossHitFlash > 0) this.bossHitFlash = Math.max(0, this.bossHitFlash - dt);
+
+    // Special Hero Passive & Active Skills!
+    const heroId = this.config.heroId ?? "tank";
+    if (heroId === "knight" && this.phase === "running") {
+      this.magnetTimer = Math.max(this.magnetTimer, 0.5);
+    }
+    if ((this.phase === "running" || this.phase === "clashing") && this.squadCount > 0) {
+      this.heroSkillTimer -= dt;
+      if (this.heroSkillTimer <= 0) {
+        if (heroId === "rocket") {
+          this.heroSkillTimer = 2.5;
+          // Fire high-damage explosive 3D Rocket!
+          const b = this.bullets[this.bulletCursor];
+          const idx = this.bulletCursor;
+          this.bulletCursor = (this.bulletCursor + 1) % MAX_BULLETS;
+          const col = new THREE.Color(0xf97316);
+          b.active = true;
+          b.x = this.playerX;
+          b.y = 1.25;
+          b.z = this.playerZ - 1.8;
+          b.vx = 0;
+          b.vz = -38;
+          b.damage = 7.5 * this.config.unitPower;
+          b.life = 0;
+          b.isLaser = true;
+          b.color.copy(col);
+          this.bulletMesh.setColorAt(idx, col);
+          if (this.bulletMesh.instanceColor) this.bulletMesh.instanceColor.needsUpdate = true;
+          soundEngine.playExplosion();
+          this.particles.spawnBurst(this.playerX, 1.3, this.playerZ - 1.8, 0xfb923c, 10, 6);
+        } else if (heroId === "knight") {
+          this.heroSkillTimer = 4.0;
+          // Golden Shockwave: damages nearby patrols & Boss!
+          soundEngine.playPowerUp();
+          this.particles.spawnBurst(this.playerX, 0.8, this.playerZ - 1.5, 0xfef08a, 22, 9);
+          for (const pat of this.patrols) {
+            if (!pat.defeated && Math.abs(pat.z - this.playerZ) < 12) {
+              pat.hp = Math.max(0, pat.hp - 6 * this.config.unitPower);
+              if (pat.hp <= 0) {
+                pat.defeated = true;
+                pat.badge.sprite.visible = false;
+                this.runCoins += pat.rewardCoins;
+              }
+            }
+          }
+          if (this.phase === "clashing" && this.bossHp > 0) {
+            this.bossHp = Math.max(0, this.bossHp - 10 * this.config.unitPower);
+            this.bossHitFlash = 0.15;
+            this.updateBossBadge();
+            if (this.bossHp <= 0) this.onBossDefeated();
+          }
+        } else {
+          this.heroSkillTimer = 99;
+        }
+      }
+    }
     if (this.magnetTimer > 0 && this.phase === "running") {
       this.magnetTimer = Math.max(0, this.magnetTimer - dt);
     }
@@ -1892,10 +2040,18 @@ export class Runner3DEngine {
       this.particles.spawnPopup(x, 2.8, z, "KALKAN KORUDU!", "#7dd3fc", 1.15);
       return;
     }
+    if (this.heroShieldCharges > 0) {
+      this.heroShieldCharges--;
+      soundEngine.playShieldBlock();
+      this.particles.spawnBurst(x, 1.2, z, 0x7dd3fc, 22, 8);
+      this.particles.spawnPopup(x, 2.8, z, "TANK KALKANI!", "#38bdf8", 1.15);
+      return;
+    }
 
     const actual = Math.min(this.squadCount, Math.max(1, loss));
     this.squadCount = Math.max(0, this.squadCount - actual);
     this.comboCount = 0;
+    this.hitVignetteTimer = 0.28;
     this.updateCrowdBadge();
     soundEngine.playHit();
     this.triggerShake(0.32, 0.22);
@@ -2071,6 +2227,14 @@ export class Runner3DEngine {
     );
     this.score = finalScore;
 
+    const starsEarned = won
+      ? this.bonusMultiplier >= 2 || this.squadCount >= 18
+        ? 3
+        : this.squadCount >= 8 || this.bonusMultiplier >= 1.5
+        ? 2
+        : 1
+      : 0;
+
     this.emitHud(true);
     this.callbacks.onRunComplete({
       won,
@@ -2083,10 +2247,18 @@ export class Runner3DEngine {
       incomeMultiplier: this.config.incomeMultiplier,
       totalCoinsEarned,
       score: finalScore,
+      starsEarned,
     });
   }
 
   private syncSoldiersAndCamera(dt: number): void {
+    // 0. Update 3D Special Hero marching proudly at the front of the squad!
+    this.heroGroup.visible = this.squadCount > 0;
+    const heroBounce =
+      Math.abs(Math.sin(this.elapsedTime * (this.phase === "ready" ? 3.5 : 10))) * 0.16;
+    this.heroGroup.position.set(this.playerX, heroBounce, this.playerZ - 1.35);
+    this.heroGroup.rotation.z = this.playerLean * 0.8;
+
     // 1. Update Player 3D Articulated Soldiers
     const visible = Math.min(115, Math.max(0, this.squadCount));
     const goldenAngle = 2.3999632;
@@ -2097,7 +2269,7 @@ export class Runner3DEngine {
       const r = visible === 1 ? 0 : Math.sqrt(i / visible);
       const a = i * goldenAngle;
       const sx = this.playerX + Math.cos(a) * r * spread;
-      const sz = this.playerZ + Math.sin(a) * r * spread * 0.85;
+      const sz = this.playerZ + 0.5 + Math.sin(a) * r * spread * 0.85;
       poses.push({
         x: sx,
         y: 0,
@@ -2114,12 +2286,13 @@ export class Runner3DEngine {
     }
     this.playerPool.updatePoses(poses);
 
-    // Shield dome & crowd count badge
-    this.shieldDome.visible = this.hasShield && this.squadCount > 0;
+    // Shield dome & crowd count badge (hide floating badge in ready lobby so title never collides!)
+    this.shieldDome.visible =
+      (this.hasShield || this.heroShieldCharges > 0) && this.squadCount > 0;
     this.shieldDome.position.set(this.playerX, 0.1, this.playerZ);
     this.shieldDome.scale.setScalar(0.8 + spread * 0.35);
 
-    this.crowdBadge.sprite.visible = this.squadCount > 0;
+    this.crowdBadge.sprite.visible = this.squadCount > 0 && this.phase !== "ready";
     this.crowdBadge.sprite.position.set(this.playerX, 2.75, this.playerZ);
 
     // 2. Update Mid-Track Enemy Patrol 3D Soldiers
@@ -2210,6 +2383,7 @@ export class Runner3DEngine {
       ultiCharge: Math.floor(this.ultiCharge),
       weaponName: weapon.name,
       biomeName: this.biome.name,
+      hitVignette: this.hitVignetteTimer > 0,
     });
   }
 

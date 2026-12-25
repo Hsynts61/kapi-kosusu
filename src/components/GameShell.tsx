@@ -16,9 +16,11 @@ import {
   type DailyState,
 } from "@/lib/quests";
 import {
+  CHAPTER_DEFINITIONS,
   createDefaultProfile,
   getCannonDef,
   getCannonFireRate,
+  getHeroDef,
   getIncomeMultiplier,
   getSkinDef,
   getStartingSquadSize,
@@ -27,6 +29,10 @@ import {
   sanitizeAvatar,
   sanitizeCannon,
   sanitizeCannonList,
+  sanitizeClaimedChapters,
+  sanitizeHero,
+  sanitizeHeroList,
+  sanitizeLevelStars,
   sanitizeSkin,
   sanitizeSkinList,
   sanitizeUsername,
@@ -34,11 +40,13 @@ import {
   type AvatarId,
   type CannonId,
   type GameMode,
+  type HeroId,
   type PlayerProfile,
   type SkinId,
   type UpgradeKey,
 } from "@/lib/types";
 import { ArsenalModal } from "./ArsenalModal";
+import { CampaignMapModal } from "./CampaignMapModal";
 import { EndLevelModal } from "./EndLevelModal";
 import { GameHud } from "./GameHud";
 import { LeaderboardModal } from "./LeaderboardModal";
@@ -72,6 +80,10 @@ function loadLocalProfile(): PlayerProfile {
           unlocked_cannons: sanitizeCannonList(parsed.unlocked_cannons),
           equipped_skin: sanitizeSkin(parsed.equipped_skin),
           unlocked_skins: sanitizeSkinList(parsed.unlocked_skins),
+          equipped_hero: sanitizeHero(parsed.equipped_hero),
+          unlocked_heroes: sanitizeHeroList(parsed.unlocked_heroes),
+          level_stars: sanitizeLevelStars(parsed.level_stars),
+          claimed_chapters: sanitizeClaimedChapters(parsed.claimed_chapters),
         };
       }
     }
@@ -82,7 +94,7 @@ function loadLocalProfile(): PlayerProfile {
   try {
     window.localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(fresh));
   } catch {
-    // ignore quota errors
+    // ignore
   }
   return fresh;
 }
@@ -96,15 +108,16 @@ function saveLocalProfile(profile: PlayerProfile): void {
   }
 }
 
-function buildRunnerConfig(profile: PlayerProfile): PlayerConfig {
+function buildRunnerConfig(profile: PlayerProfile, overrideLevel?: number): PlayerConfig {
   const skin = getSkinDef(profile.equipped_skin);
   return {
-    levelNumber: profile.current_level,
+    levelNumber: overrideLevel ?? profile.current_level,
     startingSquad: getStartingSquadSize(profile.upgrade_squad),
     incomeMultiplier: getIncomeMultiplier(profile.upgrade_income, profile.equipped_skin),
     unitPower: getUnitPower(profile.upgrade_power, profile.equipped_skin),
     unitBodyColor: skin.bodyColor,
     unitHeadColor: skin.headColor,
+    heroId: profile.equipped_hero,
   };
 }
 
@@ -144,12 +157,17 @@ const INITIAL_SSR_PROFILE: PlayerProfile = {
   unlocked_cannons: ["classic"],
   equipped_skin: "blue",
   unlocked_skins: ["blue"],
+  equipped_hero: "tank",
+  unlocked_heroes: ["tank"],
+  level_stars: {},
+  claimed_chapters: [],
 };
 
 const INITIAL_SSR_DAILY: DailyState = {
   dateKey: "2026-01-01",
   streakDay: 1,
   lastStreakClaimDate: "2026-01-01",
+  lastWheelSpinDate: "2026-01-01",
   quests: [],
 };
 
@@ -164,6 +182,9 @@ export function GameShell() {
   const [profile, setProfile] = useState<PlayerProfile>(INITIAL_SSR_PROFILE);
   const profileRef = useRef<PlayerProfile>(profile);
 
+  const [selectedLevel, setSelectedLevel] = useState<number>(1);
+  const selectedLevelRef = useRef<number>(1);
+
   const [daily, setDaily] = useState<DailyState>(INITIAL_SSR_DAILY);
   const dailyRef = useRef<DailyState>(daily);
 
@@ -177,14 +198,15 @@ export function GameShell() {
     score: 0,
     enemyHp: 20,
     enemyMaxHp: 20,
-    enemyName: "DÜŞMAN ORDUSU",
-    isBossLevel: false,
+    enemyName: "KANYON TİTANI",
+    isBossLevel: true,
     bonusMultiplier: 1,
     hasShield: false,
     magnetSeconds: 0,
     powerBoostSeconds: 0,
     comboCount: 0,
-    ultiCharge: 40,
+    ultiCharge: 45,
+    biomeName: "Çöl Kanyonu",
   });
 
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
@@ -193,7 +215,9 @@ export function GameShell() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [arsenalOpen, setArsenalOpen] = useState(false);
   const [questsOpen, setQuestsOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [musicMuted, setMusicMuted] = useState(false);
 
   const syncProfileToServer = useCallback(async (nextProfile: PlayerProfile) => {
     try {
@@ -228,11 +252,14 @@ export function GameShell() {
     const initial = loadLocalProfile();
     const initialDaily = loadDailyState();
     profileRef.current = initial;
+    selectedLevelRef.current = initial.current_level;
     dailyRef.current = initialDaily;
     queueMicrotask(() => {
       setProfile(initial);
+      setSelectedLevel(initial.current_level);
       setDaily(initialDaily);
       setMuted(soundEngine.isMuted());
+      setMusicMuted(soundEngine.isMusicMuted());
     });
 
     let cancelled = false;
@@ -251,18 +278,10 @@ export function GameShell() {
 
         if (data.player) {
           const remote = data.player;
-          const mergedCannons = Array.from(
-            new Set([
-              ...initial.unlocked_cannons,
-              ...(remote.unlocked_cannons ?? ["classic"]),
-            ])
-          ) as CannonId[];
-          const mergedSkins = Array.from(
-            new Set([
-              ...initial.unlocked_skins,
-              ...(remote.unlocked_skins ?? ["blue"]),
-            ])
-          ) as SkinId[];
+          const mergedStars = { ...initial.level_stars };
+          for (const [k, v] of Object.entries(remote.level_stars ?? {})) {
+            mergedStars[k] = Math.max(mergedStars[k] ?? 0, v);
+          }
 
           const merged: PlayerProfile = {
             ...initial,
@@ -279,20 +298,34 @@ export function GameShell() {
             games_played: Math.max(initial.games_played, remote.games_played ?? 0),
             total_wins: Math.max(initial.total_wins, remote.total_wins ?? 0),
             equipped_cannon: sanitizeCannon(remote.equipped_cannon || initial.equipped_cannon),
-            unlocked_cannons: mergedCannons,
+            unlocked_cannons: Array.from(
+              new Set([...initial.unlocked_cannons, ...(remote.unlocked_cannons ?? ["classic"])])
+            ) as CannonId[],
             equipped_skin: sanitizeSkin(remote.equipped_skin || initial.equipped_skin),
-            unlocked_skins: mergedSkins,
+            unlocked_skins: Array.from(
+              new Set([...initial.unlocked_skins, ...(remote.unlocked_skins ?? ["blue"])])
+            ) as SkinId[],
+            equipped_hero: sanitizeHero(remote.equipped_hero || initial.equipped_hero),
+            unlocked_heroes: Array.from(
+              new Set([...initial.unlocked_heroes, ...(remote.unlocked_heroes ?? ["tank"])])
+            ) as HeroId[],
+            level_stars: mergedStars,
+            claimed_chapters: Array.from(
+              new Set([...initial.claimed_chapters, ...(remote.claimed_chapters ?? [])])
+            ),
           };
           profileRef.current = merged;
+          selectedLevelRef.current = merged.current_level;
           setProfile(merged);
+          setSelectedLevel(merged.current_level);
           saveLocalProfile(merged);
-          runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(merged));
+          runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(merged, merged.current_level));
           cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(merged));
         } else if (data.storage === "neon") {
           void syncProfileToServer(initial);
         }
       } catch {
-        // Ignore network error in offline mode
+        // Ignore offline error
       }
     })();
 
@@ -301,7 +334,7 @@ export function GameShell() {
     };
   }, [syncProfileToServer]);
 
-  // Mount & switch active Canvas game engine whenever `mode` changes
+  // Mount & switch active 3D WebGL engine whenever `mode` changes
   useEffect(() => {
     modeRef.current = mode;
     const canvas = canvasRef.current;
@@ -311,6 +344,10 @@ export function GameShell() {
       profileRef.current.player_id === "init-placeholder"
         ? loadLocalProfile()
         : profileRef.current;
+    const activeLvl =
+      selectedLevelRef.current > 0
+        ? selectedLevelRef.current
+        : activeProfile.current_level;
 
     const handleComplete = (summary: RunSummary) => {
       const cur = profileRef.current;
@@ -319,10 +356,25 @@ export function GameShell() {
       setIsNewHighScore(summary.score > prevBest);
       setRunSummary(summary);
 
+      const nextStars = { ...cur.level_stars };
+      if (!isCannon && summary.won) {
+        const key = String(summary.levelNumber);
+        nextStars[key] = Math.max(nextStars[key] ?? 0, summary.starsEarned ?? 1);
+      }
+
+      const nextCurrentLevel =
+        !isCannon && summary.won
+          ? Math.max(cur.current_level, summary.levelNumber + 1)
+          : cur.current_level;
+
+      if (!isCannon && summary.won) {
+        selectedLevelRef.current = summary.levelNumber + 1;
+        setSelectedLevel(summary.levelNumber + 1);
+      }
+
       const updated: PlayerProfile = {
         ...cur,
-        current_level:
-          !isCannon && summary.won ? cur.current_level + 1 : cur.current_level,
+        current_level: nextCurrentLevel,
         mob_level: isCannon && summary.won ? cur.mob_level + 1 : cur.mob_level,
         coins: cur.coins + summary.totalCoinsEarned,
         high_score: isCannon
@@ -333,11 +385,11 @@ export function GameShell() {
           : cur.mob_high_score,
         games_played: cur.games_played + 1,
         total_wins: cur.total_wins + (summary.won ? 1 : 0),
+        level_stars: nextStars,
         updated_at: new Date().toISOString(),
       };
       commitProfile(updated);
 
-      // Update Daily Quests progress!
       const curDaily = dailyRef.current;
       const nextQuests = curDaily.quests.map((q) => {
         if (q.id === "win_any" && summary.won) {
@@ -355,10 +407,14 @@ export function GameShell() {
     };
 
     if (mode === "runner") {
-      const engine = new Runner3DEngine(canvas, buildRunnerConfig(activeProfile), {
-        onHudUpdate: (snapshot) => setHud(snapshot),
-        onRunComplete: handleComplete,
-      });
+      const engine = new Runner3DEngine(
+        canvas,
+        buildRunnerConfig(activeProfile, activeLvl),
+        {
+          onHudUpdate: (snapshot) => setHud(snapshot),
+          onRunComplete: handleComplete,
+        }
+      );
       runnerEngineRef.current = engine;
       engine.startLoop();
       return () => {
@@ -402,7 +458,9 @@ export function GameShell() {
         updated_at: new Date().toISOString(),
       };
       commitProfile(updated);
-      runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(updated));
+      runnerEngineRef.current?.updateReadySquad(
+        buildRunnerConfig(updated, selectedLevelRef.current)
+      );
       cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
     },
     [commitProfile]
@@ -457,7 +515,9 @@ export function GameShell() {
           updated_at: new Date().toISOString(),
         };
         commitProfile(updated);
-        runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(updated));
+        runnerEngineRef.current?.updateReadySquad(
+          buildRunnerConfig(updated, selectedLevelRef.current)
+        );
         cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
       } else {
         soundEngine.playClick();
@@ -467,9 +527,80 @@ export function GameShell() {
           updated_at: new Date().toISOString(),
         };
         commitProfile(updated);
-        runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(updated));
+        runnerEngineRef.current?.updateReadySquad(
+          buildRunnerConfig(updated, selectedLevelRef.current)
+        );
         cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
       }
+    },
+    [commitProfile]
+  );
+
+  const handleSelectOrBuyHero = useCallback(
+    (id: HeroId) => {
+      const def = getHeroDef(id);
+      const cur = profileRef.current;
+      const owned = cur.unlocked_heroes.includes(id);
+
+      if (!owned) {
+        if (cur.coins < def.cost) return;
+        soundEngine.playUpgrade();
+        const updated: PlayerProfile = {
+          ...cur,
+          coins: cur.coins - def.cost,
+          unlocked_heroes: [...cur.unlocked_heroes, id],
+          equipped_hero: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        runnerEngineRef.current?.updateReadySquad(
+          buildRunnerConfig(updated, selectedLevelRef.current)
+        );
+      } else {
+        soundEngine.playClick();
+        const updated: PlayerProfile = {
+          ...cur,
+          equipped_hero: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        runnerEngineRef.current?.updateReadySquad(
+          buildRunnerConfig(updated, selectedLevelRef.current)
+        );
+      }
+    },
+    [commitProfile]
+  );
+
+  const handleSelectCampaignLevel = useCallback((level: number) => {
+    soundEngine.playClick();
+    selectedLevelRef.current = level;
+    setSelectedLevel(level);
+    setMapOpen(false);
+    setRunSummary(null);
+    if (modeRef.current !== "runner") {
+      setMode("runner");
+    } else {
+      runnerEngineRef.current?.resetForConfig(
+        buildRunnerConfig(profileRef.current, level)
+      );
+    }
+  }, []);
+
+  const handleClaimChapterChest = useCallback(
+    (chapterId: number) => {
+      const ch = CHAPTER_DEFINITIONS.find((c) => c.id === chapterId);
+      if (!ch) return;
+      const cur = profileRef.current;
+      if (cur.claimed_chapters.includes(chapterId)) return;
+
+      soundEngine.playVictory();
+      commitProfile({
+        ...cur,
+        coins: cur.coins + ch.chestReward,
+        claimed_chapters: [...cur.claimed_chapters, chapterId],
+        updated_at: new Date().toISOString(),
+      });
     },
     [commitProfile]
   );
@@ -490,6 +621,24 @@ export function GameShell() {
       updated_at: new Date().toISOString(),
     });
   }, [commitDaily, commitProfile]);
+
+  const handleSpinWheelWin = useCallback(
+    (coinsWon: number) => {
+      const curDaily = dailyRef.current;
+      soundEngine.playVictory();
+      commitDaily({
+        ...curDaily,
+        lastWheelSpinDate: curDaily.dateKey,
+      });
+      const cur = profileRef.current;
+      commitProfile({
+        ...cur,
+        coins: cur.coins + coinsWon,
+        updated_at: new Date().toISOString(),
+      });
+    },
+    [commitDaily, commitProfile]
+  );
 
   const handleClaimQuest = useCallback(
     (questId: DailyQuestItem["id"]) => {
@@ -526,7 +675,9 @@ export function GameShell() {
     setRunSummary(null);
     setIsNewHighScore(false);
     if (modeRef.current === "runner") {
-      runnerEngineRef.current?.resetForConfig(buildRunnerConfig(profileRef.current));
+      runnerEngineRef.current?.resetForConfig(
+        buildRunnerConfig(profileRef.current, selectedLevelRef.current)
+      );
     } else {
       cannonEngineRef.current?.resetForConfig(buildCannonConfig(profileRef.current));
     }
@@ -549,8 +700,11 @@ export function GameShell() {
   }, []);
 
   const handleToggleMute = useCallback(() => {
-    const nextMuted = soundEngine.toggleMute();
-    setMuted(nextMuted);
+    setMuted(soundEngine.toggleMute());
+  }, []);
+
+  const handleToggleMusic = useCallback(() => {
+    setMusicMuted(soundEngine.toggleMusic());
   }, []);
 
   const handleUpdateProfile = useCallback(
@@ -577,6 +731,7 @@ export function GameShell() {
   const unclaimedRewards = countUnclaimedDailyRewards(daily);
   const showUltiButton = hud.phase === "running" || hud.phase === "clashing";
   const ultiReady = hud.ultiCharge >= 100;
+  const showFeverVignette = hud.powerBoostSeconds > 0 || hud.comboCount >= 3;
 
   return (
     <main className="relative flex h-dvh w-screen items-center justify-center overflow-hidden bg-slate-950 select-none">
@@ -602,13 +757,29 @@ export function GameShell() {
           className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"
         />
 
-        {/* Top HUD */}
+        {/* AAA Screen-Edge Hit & Fever Vignette Feedback */}
+        {hud.hitVignette && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-20 shadow-[inset_0_0_70px_rgba(239,68,68,0.8)] transition-opacity"
+          />
+        )}
+        {!hud.hitVignette && showFeverVignette && showUltiButton && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-15 shadow-[inset_0_0_55px_rgba(250,204,21,0.45)]"
+          />
+        )}
+
+        {/* Top Single-Line HUD */}
         <GameHud
           hud={hud}
           mode={mode}
           profile={profile}
           muted={muted}
+          musicMuted={musicMuted}
           onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
           onOpenLeaderboard={() => {
             soundEngine.playClick();
             setLeaderboardOpen(true);
@@ -619,7 +790,7 @@ export function GameShell() {
           }}
         />
 
-        {/* Single-Thumb Ultimate Ability Button (Bottom Right during active play) */}
+        {/* Single-Thumb Ultimate Ability Button */}
         {showUltiButton && (
           <button
             id="btn-ulti"
@@ -654,18 +825,18 @@ export function GameShell() {
           </button>
         )}
 
-        {/* Instant Start Overlay with Mode Switcher, Arsenal & Quests */}
+        {/* Clean 3D Lobby with 5-Tab Bottom Navigation Bar */}
         {hud.phase === "ready" && (
           <StartOverlay
             profile={profile}
             mode={mode}
+            selectedLevel={selectedLevel}
             unclaimedRewards={unclaimedRewards}
             onSelectMode={handleSelectMode}
-            onBuyUpgrade={handleBuyUpgrade}
             onStart={handleStartActiveEngine}
-            onOpenProfile={() => {
+            onOpenMap={() => {
               soundEngine.playClick();
-              setProfileOpen(true);
+              setMapOpen(true);
             }}
             onOpenArsenal={() => {
               soundEngine.playClick();
@@ -675,10 +846,14 @@ export function GameShell() {
               soundEngine.playClick();
               setQuestsOpen(true);
             }}
+            onOpenProfile={() => {
+              soundEngine.playClick();
+              setProfileOpen(true);
+            }}
           />
         )}
 
-        {/* Victory / Defeat Modal */}
+        {/* Victory / Defeat Modal with 1-3 Stars */}
         {runSummary && (hud.phase === "victory" || hud.phase === "defeat") && (
           <EndLevelModal
             summary={runSummary}
@@ -693,20 +868,37 @@ export function GameShell() {
           />
         )}
 
-        {/* Arsenal Modal (Special Cannons & Unit Skins) */}
+        {/* 3-Star Campaign Map Modal */}
+        {mapOpen && (
+          <CampaignMapModal
+            profile={profile}
+            selectedLevel={selectedLevel}
+            onClose={() => {
+              soundEngine.playClick();
+              setMapOpen(false);
+            }}
+            onSelectLevel={handleSelectCampaignLevel}
+            onClaimChapterChest={handleClaimChapterChest}
+          />
+        )}
+
+        {/* Arsenal Modal (Heroes, Cannons, Skins & Permanent Upgrades) */}
         {arsenalOpen && (
           <ArsenalModal
             profile={profile}
+            mode={mode}
             onClose={() => {
               soundEngine.playClick();
               setArsenalOpen(false);
             }}
             onSelectOrBuyCannon={handleSelectOrBuyCannon}
             onSelectOrBuySkin={handleSelectOrBuySkin}
+            onSelectOrBuyHero={handleSelectOrBuyHero}
+            onBuyUpgrade={handleBuyUpgrade}
           />
         )}
 
-        {/* Daily Quests & 7-Day Streak Modal */}
+        {/* Daily Quests, 7-Day Streak & Lucky Spin Wheel Modal */}
         {questsOpen && (
           <QuestsModal
             daily={daily}
@@ -716,6 +908,7 @@ export function GameShell() {
             }}
             onClaimStreak={handleClaimStreak}
             onClaimQuest={handleClaimQuest}
+            onSpinWheelWin={handleSpinWheelWin}
           />
         )}
 

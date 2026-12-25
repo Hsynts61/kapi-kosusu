@@ -5,63 +5,59 @@ import {
   Footprints,
   Gift,
   Hand,
+  Map,
   Play,
   Sparkles,
+  Swords,
+  User,
 } from "lucide-react";
-import {
-  getCommanderRank,
-  type GameMode,
-  type PlayerProfile,
-  type UpgradeKey,
-} from "@/lib/types";
-import { UpgradeShop } from "./UpgradeShop";
+import { getHeroDef, type GameMode, type PlayerProfile } from "@/lib/types";
 
 interface StartOverlayProps {
   profile: PlayerProfile;
   mode: GameMode;
+  selectedLevel: number;
   unclaimedRewards: number;
   onSelectMode: (mode: GameMode) => void;
-  onBuyUpgrade: (key: UpgradeKey) => void;
   onStart: () => void;
-  onOpenProfile: () => void;
+  onOpenMap: () => void;
   onOpenArsenal: () => void;
   onOpenQuests: () => void;
+  onOpenProfile: () => void;
 }
 
 export function StartOverlay({
   profile,
   mode,
+  selectedLevel,
   unclaimedRewards,
   onSelectMode,
-  onBuyUpgrade,
   onStart,
-  onOpenProfile,
+  onOpenMap,
   onOpenArsenal,
   onOpenQuests,
+  onOpenProfile,
 }: StartOverlayProps) {
-  const rank = getCommanderRank(profile);
   const isCannon = mode === "cannon";
+  const hero = getHeroDef(profile.equipped_hero);
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-20">
-      {/* Top Cinematic 3D Title Stage & Mode Switcher */}
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-14">
+      {/* Top 3D Title & Clean 2-Mode Pill */}
       <div className="flex flex-col items-center text-center">
         <div className="animate-float-3d flex flex-col items-center">
-          <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-slate-950/65 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300 ring-1 ring-amber-400/40 backdrop-blur-md">
-            <span>3D WEBGL ARENA</span>
-          </div>
           <h1 className="title-3d-extrude text-[30px] font-black leading-none tracking-tight text-white sm:text-[34px]">
             {isCannon ? "ORDU TOPU 3D" : "KAPI KOŞUSU 3D"}
           </h1>
-          <p className="mt-1.5 rounded-full bg-slate-950/55 px-3 py-0.5 text-[11px] font-bold text-sky-100 backdrop-blur-sm">
+          <p className="mt-1.5 rounded-full bg-slate-950/60 px-3 py-0.5 text-[11px] font-bold text-sky-100 backdrop-blur-sm">
             {isCannon
-              ? "3D topu sürükle, çarpan kapılarından fırlat, kaleyi yık!"
-              : "Ateş et, kırmızı kapıları maviye çevir, Boss'u indir!"}
+              ? `Bölüm ${profile.mob_level} • Topu sürükle, kaleyi yık!`
+              : `Bölüm ${selectedLevel} • Kahraman: ${hero.emoji} ${hero.name}`}
           </p>
         </div>
 
-        {/* 3D Tactile Mode Switcher */}
-        <div className="pointer-events-auto mt-2.5 grid w-full max-w-[276px] grid-cols-2 gap-1.5 rounded-2xl border-b-4 border-slate-950 bg-slate-900/80 p-1.5 shadow-2xl ring-1 ring-white/20 backdrop-blur-md">
+        {/* Sleek 3D Mode Switcher */}
+        <div className="pointer-events-auto mt-2.5 grid w-full max-w-[260px] grid-cols-2 gap-1.5 rounded-2xl border-b-4 border-slate-950 bg-slate-900/85 p-1 shadow-2xl ring-1 ring-white/20 backdrop-blur-md">
           <button
             id="btn-mode-runner"
             type="button"
@@ -71,8 +67,8 @@ export function StartOverlay({
             }}
             className={`flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-black transition active:translate-y-0.5 ${
               !isCannon
-                ? "border-b-2 border-sky-700 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow-lg"
-                : "text-slate-300 hover:bg-white/5 hover:text-white"
+                ? "border-b-2 border-sky-700 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <Footprints className="h-3.5 w-3.5" />
@@ -88,60 +84,25 @@ export function StartOverlay({
             }}
             className={`flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-black transition active:translate-y-0.5 ${
               isCannon
-                ? "border-b-2 border-rose-800 bg-gradient-to-b from-amber-400 to-rose-600 text-white shadow-lg"
-                : "text-slate-300 hover:bg-white/5 hover:text-white"
+                ? "border-b-2 border-rose-800 bg-gradient-to-b from-amber-400 to-rose-600 text-white shadow"
+                : "text-slate-300 hover:text-white"
             }`}
           >
             <Crosshair className="h-3.5 w-3.5" />
             <span>Ordu Topu</span>
           </button>
         </div>
-
-        {/* Floating 3D Side Action Pills (Arsenal & Quests) */}
-        <div className="pointer-events-auto mt-2 flex items-center gap-2">
-          <button
-            id="btn-open-arsenal"
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenArsenal();
-            }}
-            className="flex items-center gap-1.5 rounded-xl border-b-[3px] border-amber-700 bg-gradient-to-b from-amber-400 to-amber-500 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg transition active:translate-y-0.5 hover:brightness-105"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Arsenal</span>
-          </button>
-
-          <button
-            id="btn-open-quests"
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenQuests();
-            }}
-            className="relative flex items-center gap-1.5 rounded-xl border-b-[3px] border-emerald-800 bg-gradient-to-b from-emerald-400 to-emerald-600 px-3.5 py-1.5 text-xs font-black text-white shadow-lg transition active:translate-y-0.5 hover:brightness-105"
-          >
-            <Gift className="h-3.5 w-3.5" />
-            <span>Görevler</span>
-            {unclaimedRewards > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow ring-2 ring-white">
-                {unclaimedRewards}
-              </span>
-            )}
-          </button>
-        </div>
       </div>
 
-      {/* Open Center Window — shows live orbiting 3D WebGL squad/cannon stage clearly! */}
-      <div className="flex flex-1 flex-col items-center justify-end pb-3">
+      {/* Wide Open Center Showcase for Live Orbiting 3D Squad + Hero / 3D Cannon */}
+      <div className="flex flex-1 flex-col items-center justify-end pb-3.5">
         <div className="pointer-events-auto flex flex-col items-center gap-2">
-          {/* Chunky 3D OYNA Hero Button with Sheen Sweep */}
           <button
             id="btn-start-drag-prompt"
             type="button"
             onClick={onStart}
             onTouchStart={onStart}
-            className={`relative flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl px-10 py-3.5 text-lg font-black tracking-wide text-white transition ${
+            className={`relative flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl px-11 py-3.5 text-lg font-black tracking-wide text-white transition ${
               isCannon
                 ? "btn-3d-play-cannon bg-gradient-to-b from-amber-400 via-orange-500 to-rose-600"
                 : "btn-3d-play bg-gradient-to-b from-emerald-400 via-emerald-500 to-teal-600"
@@ -155,41 +116,77 @@ export function StartOverlay({
             <span>OYNA</span>
           </button>
 
-          {/* Compact Sliding Hand Drag Hint */}
           <div className="flex items-center gap-2 rounded-full bg-slate-950/60 px-3.5 py-1 text-[11px] font-bold text-white/95 ring-1 ring-white/15 backdrop-blur-sm">
-            <div className="relative flex h-4 w-16 items-center justify-center">
-              <div className="h-1 w-12 rounded-full bg-white/30" />
+            <div className="relative flex h-4 w-14 items-center justify-center">
+              <div className="h-1 w-10 rounded-full bg-white/30" />
               <div className="animate-hand-slide absolute flex h-4 w-4 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow">
                 <Hand className="h-2.5 w-2.5" />
               </div>
             </div>
-            <span>veya başlamak için sürükle</span>
+            <span>veya sürükleyerek başla</span>
           </div>
         </div>
       </div>
 
-      {/* Bottom Permanent Upgrade Shop */}
-      <div className="pointer-events-auto flex flex-col gap-1.5">
-        <div className="flex items-center justify-between px-1 text-[11px] font-bold text-white drop-shadow">
-          <span>Kalıcı Yükseltmeler</span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenProfile();
-            }}
-            className="rounded-full border-b-2 border-slate-950 bg-slate-900/80 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-300 ring-1 ring-white/20 hover:bg-slate-800"
-          >
-            {profile.username} • {rank.title}
-          </button>
-        </div>
-        <UpgradeShop
-          profile={profile}
-          mode={mode}
-          onBuyUpgrade={onBuyUpgrade}
-          compact
-        />
-      </div>
+      {/* Clean AAA Mobile 5-Tab Bottom Navigation Bar */}
+      <nav
+        aria-label="Ana Menü"
+        className="pointer-events-auto grid grid-cols-5 gap-1 rounded-2xl border-t border-white/15 bg-slate-950/90 p-1.5 shadow-2xl ring-1 ring-white/15 backdrop-blur-md"
+      >
+        <button
+          type="button"
+          onClick={onStart}
+          className="flex flex-col items-center justify-center gap-0.5 rounded-xl bg-sky-500/25 py-1.5 text-sky-300 ring-1 ring-sky-400/50"
+        >
+          <Swords className="h-4 w-4" />
+          <span className="text-[10px] font-black">Savaş</span>
+        </button>
+
+        <button
+          id="btn-nav-map"
+          type="button"
+          onClick={onOpenMap}
+          className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white active:scale-95"
+        >
+          <Map className="h-4 w-4 text-emerald-400" />
+          <span className="text-[10px] font-bold">Harita</span>
+        </button>
+
+        <button
+          id="btn-open-arsenal"
+          type="button"
+          onClick={onOpenArsenal}
+          className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white active:scale-95"
+        >
+          <Sparkles className="h-4 w-4 text-amber-400" />
+          <span className="text-[10px] font-bold">Arsenal</span>
+        </button>
+
+        <button
+          id="btn-open-quests"
+          type="button"
+          onClick={onOpenQuests}
+          className="relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white active:scale-95"
+        >
+          <Gift className="h-4 w-4 text-rose-400" />
+          <span className="text-[10px] font-bold">Görevler</span>
+          {unclaimedRewards > 0 && (
+            <span className="absolute right-1.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white ring-1 ring-white">
+              {unclaimedRewards}
+            </span>
+          )}
+        </button>
+
+        <button
+          id="btn-nav-profile"
+          type="button"
+          onClick={onOpenProfile}
+          className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white active:scale-95"
+        >
+          <User className="h-4 w-4 text-sky-400" />
+          <span className="text-[10px] font-bold">Profil</span>
+        </button>
+      </nav>
     </div>
   );
 }

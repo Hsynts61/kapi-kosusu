@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Coins, RotateCcw, Sparkles, Trophy } from "lucide-react";
+import { ArrowRight, Coins, RotateCcw, Sparkles, Star, Trophy } from "lucide-react";
 import type { RunSummary } from "@/game/types";
 import type { PlayerProfile, UpgradeKey } from "@/lib/types";
 import { UpgradeShop } from "./UpgradeShop";
@@ -23,24 +23,35 @@ export function EndLevelModal({
   onOpenLeaderboard,
 }: EndLevelModalProps) {
   const { won } = summary;
+  const stars = summary.starsEarned ?? (won ? 3 : 0);
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
       <div className="animate-modal-pop flex w-full max-w-[355px] flex-col gap-3.5 rounded-3xl border border-white/20 bg-slate-900/95 p-4 text-white shadow-2xl">
         {/* Header */}
         <div className="flex flex-col items-center text-center">
-          <div
-            className={`mb-2 flex h-14 w-14 items-center justify-center rounded-2xl shadow-lg ${
-              won
-                ? "bg-gradient-to-br from-emerald-400 to-teal-600 text-white"
-                : "bg-gradient-to-br from-rose-500 to-red-700 text-white"
-            }`}
-          >
-            {won ? <Sparkles className="h-8 w-8" /> : <RotateCcw className="h-7 w-7" />}
-          </div>
+          {won ? (
+            <div className="mb-1.5 flex items-center gap-1.5">
+              {[1, 2, 3].map((s) => (
+                <Star
+                  key={s}
+                  className={`h-8 w-8 transition-transform ${
+                    s <= stars
+                      ? "scale-110 fill-amber-400 text-amber-300 drop-shadow-[0_0_12px_rgba(250,204,21,0.7)]"
+                      : "text-slate-700"
+                  }`}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-red-700 text-white shadow-lg">
+              <RotateCcw className="h-7 w-7" />
+            </div>
+          )}
 
-          <h2 className="text-2xl font-black tracking-tight">
-            {won ? "BÖLÜM TAMAMLANDI!" : "ORDUN TÜKENDİ!"}
+          <h2 className="flex items-center gap-1.5 text-2xl font-black tracking-tight">
+            {won && <Sparkles className="h-5 w-5 text-amber-300" />}
+            <span>{won ? "BÖLÜM TAMAMLANDI!" : "ORDUN TÜKENDİ!"}</span>
           </h2>
 
           <p className="mt-0.5 text-xs font-semibold text-slate-300">

@@ -12,8 +12,24 @@ export interface DailyState {
   dateKey: string; // YYYY-MM-DD
   streakDay: number; // 1..7
   lastStreakClaimDate: string | null;
+  lastWheelSpinDate: string | null;
   quests: DailyQuestItem[];
 }
+
+export interface WheelPrize {
+  label: string;
+  coins: number;
+  color: string;
+}
+
+export const WHEEL_PRIZES: WheelPrize[] = [
+  { label: "+100", coins: 100, color: "#0ea5e9" },
+  { label: "+250", coins: 250, color: "#22c55e" },
+  { label: "+150", coins: 150, color: "#f59e0b" },
+  { label: "+500!", coins: 500, color: "#f43f5e" },
+  { label: "+120", coins: 120, color: "#8b5cf6" },
+  { label: "+1000 JACKPOT", coins: 1000, color: "#eab308" },
+];
 
 const DAILY_STORAGE_KEY = "kapi_kosusu_daily_v1";
 
@@ -73,6 +89,7 @@ export function loadDailyState(): DailyState {
     dateKey: today,
     streakDay: 1,
     lastStreakClaimDate: null,
+    lastWheelSpinDate: null,
     quests: createFreshQuests(),
   };
 
@@ -90,18 +107,19 @@ export function loadDailyState(): DailyState {
         dateKey: today,
         streakDay: Math.max(1, Math.min(7, Number(parsed.streakDay ?? 1))),
         lastStreakClaimDate: parsed.lastStreakClaimDate ?? null,
+        lastWheelSpinDate: parsed.lastWheelSpinDate ?? null,
         quests: parsed.quests,
       };
     }
 
-    // New day! Check if streak continues from yesterday
     const yesterday = getYesterdayKey();
     const continued = parsed.lastStreakClaimDate === yesterday;
-    const nextDay = continued ? ((Number(parsed.streakDay ?? 1) % 7) + 1) : 1;
+    const nextDay = continued ? (Number(parsed.streakDay ?? 1) % 7) + 1 : 1;
     const refreshed: DailyState = {
       dateKey: today,
       streakDay: nextDay,
       lastStreakClaimDate: parsed.lastStreakClaimDate ?? null,
+      lastWheelSpinDate: parsed.lastWheelSpinDate ?? null,
       quests: createFreshQuests(),
     };
     saveDailyState(refreshed);
@@ -123,6 +141,7 @@ export function saveDailyState(state: DailyState): void {
 export function countUnclaimedDailyRewards(state: DailyState): number {
   let count = 0;
   if (state.lastStreakClaimDate !== state.dateKey) count++;
+  if (state.lastWheelSpinDate !== state.dateKey) count++;
   for (const q of state.quests) {
     if (!q.claimed && q.progress >= q.target) count++;
   }

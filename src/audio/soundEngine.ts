@@ -1,13 +1,18 @@
 // Web Audio API tabanlı, iOS Safari / Android Chrome / WebView tam uyumlu arcade ses motoru
 
 const MUTE_STORAGE_KEY = "kapi_kosusu_muted";
+const MUSIC_STORAGE_KEY = "kapi_kosusu_music_muted";
 
 type AudioContextStateEx = AudioContextState | "interrupted";
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private muted = false;
+  private musicMuted = false;
+  private musicTimer: number | null = null;
+  private musicStep = 0;
   private unlocked = false;
   private listenersAttached = false;
   private lastClashSoundAt = 0;
@@ -18,15 +23,16 @@ class SoundEngine {
     if (typeof window !== "undefined") {
       try {
         this.muted = window.localStorage.getItem(MUTE_STORAGE_KEY) === "1";
+        this.musicMuted = window.localStorage.getItem(MUSIC_STORAGE_KEY) === "1";
       } catch {
         this.muted = false;
+        this.musicMuted = false;
       }
       this.attachGlobalUnlockListeners();
     }
   }
 
   private configureAudioSession(): void {
-    // iOS 17+ Safari: allows game audio even if hardware silent switch is toggled
     try {
       const nav = navigator as unknown as {
         audioSession?: { type: string };
@@ -35,7 +41,7 @@ class SoundEngine {
         nav.audioSession.type = "playback";
       }
     } catch {
-      // ignore on unsupported browsers
+      // ignore
     }
   }
 
@@ -45,6 +51,9 @@ class SoundEngine {
 
     const handleGesture = () => {
       this.unlock();
+      if (!this.musicMuted) {
+        this.startMusic();
+      }
     };
 
     const events = [
@@ -64,10 +73,17 @@ class SoundEngine {
     }
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.ctx && !this.muted) {
-        const state = this.ctx.state as AudioContextStateEx;
-        if (state === "suspended" || state === "interrupted") {
-          this.ctx.resume().catch(() => {});
+      if (document.visibilityState === "hidden") {
+        this.stopMusic();
+      } else if (document.visibilityState === "visible") {
+        if (this.ctx) {
+          const state = this.ctx.state as AudioContextStateEx;
+          if (state === "suspended" || state === "interrupted") {
+            this.ctx.resume().catch(() => {});
+          }
+        }
+        if (!this.musicMuted && this.unlocked) {
+          this.startMusic();
         }
       }
     });
@@ -85,7 +101,6 @@ class SoundEngine {
       this.configureAudioSession();
       this.ctx = new AudioCtx();
 
-      // Compressor + Master Gain for crisp, punchy phone speaker volume without clipping
       const compressor = this.ctx.createDynamicsCompressor();
       compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
       compressor.knee.setValueAtTime(18, this.ctx.currentTime);
@@ -96,9 +111,14 @@ class SoundEngine {
       const master = this.ctx.createGain();
       master.gain.setValueAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime);
 
+      const music = this.ctx.createGain();
+      music.gain.setValueAtTime(this.musicMuted ? 0 : 0.16, this.ctx.currentTime);
+
       master.connect(compressor);
+      music.connect(compressor);
       compressor.connect(this.ctx.destination);
       this.masterGain = master;
+      this.musicGain = music;
     }
     return this.ctx;
   }
@@ -114,7 +134,6 @@ class SoundEngine {
       ctx.resume().catch(() => {});
     }
 
-    // Play a 1-sample silent buffer synchronously inside the user gesture to unlock iOS Safari hardware audio
     if (!this.unlocked || state !== "running") {
       try {
         const buffer = ctx.createBuffer(1, 1, 22050);
@@ -127,6 +146,86 @@ class SoundEngine {
         // ignore
       }
     }
+  }
+
+  public startMusic(): void {
+    if (typeof window === "undefined" || this.musicMuted || this.musicTimer !== null) return;
+    const ctx = this.createContextIfNeeded();
+    if (!ctx || !this.musicGain) return;
+
+    // Energetic, light arcade synth bass + pluck arpeggio (126 BPM -> 238ms eighth notes)
+    const bassNotes = [110, 110, 146.83, 146.83, 130.81, 130.81, 98.0, 123.47];
+    const leadNotes = [440, 523.25, 659.25, 587.33, 523.25, 440, 392.0, 493.88];
+
+    this.musicTimer = window.setInterval(() => {
+      if (this.musicMuted || !this.ctx || !this.musicGain) return;
+      if ((this.ctx.state as AudioContextStateEx) !== "running") return;
+
+      const now = this.ctx.currentTime;
+      const step = this.musicStep % 8;
+      this.musicStep++;
+
+      // Warm synth bass pulse
+      const bass = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bass.type = "triangle";
+      bass.frequency.setValueAtTime(bassNotes[step], now);
+      bGain.gain.setValueAtTime(0.24, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      bass.connect(bGain);
+      bGain.connect(this.musicGain);
+      bass.start(now);
+      bass.stop(now + 0.2);
+
+      // Subtle playful arpeggio lead on off-beats
+      if (step % 2 === 1 || step === 0) {
+        const lead = this.ctx.createOscillator();
+        const lGain = this.ctx.createGain();
+        lead.type = "sine";
+        lead.frequency.setValueAtTime(leadNotes[step], now);
+        lGain.gain.setValueAtTime(0.11, now);
+        lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        lead.connect(lGain);
+        lGain.connect(this.musicGain);
+        lead.start(now);
+        lead.stop(now + 0.15);
+      }
+    }, 235);
+  }
+
+  public stopMusic(): void {
+    if (this.musicTimer !== null) {
+      window.clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  public isMusicMuted(): boolean {
+    return this.musicMuted;
+  }
+
+  public toggleMusic(): boolean {
+    this.unlock();
+    this.musicMuted = !this.musicMuted;
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setValueAtTime(
+        this.musicMuted ? 0 : 0.16,
+        this.ctx.currentTime
+      );
+    }
+    if (this.musicMuted) {
+      this.stopMusic();
+    } else {
+      this.startMusic();
+    }
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(MUSIC_STORAGE_KEY, this.musicMuted ? "1" : "0");
+      } catch {
+        // ignore
+      }
+    }
+    return this.musicMuted;
   }
 
   private getOutput(): { ctx: AudioContext; out: AudioNode } | null {

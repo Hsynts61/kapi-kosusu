@@ -210,6 +210,7 @@ export interface HudSnapshot {
   ultiCharge: number; // 0 to 100
   weaponName?: string;
   biomeName?: string;
+  hitVignette?: boolean;
 }
 
 export interface RunSummary {
@@ -223,6 +224,7 @@ export interface RunSummary {
   incomeMultiplier: number;
   totalCoinsEarned: number;
   score: number;
+  starsEarned?: number;
 }
 
 export interface PlayerConfig {
@@ -232,4 +234,5 @@ export interface PlayerConfig {
   unitPower: number;
   unitBodyColor: string;
   unitHeadColor: string;
+  heroId?: "tank" | "rocket" | "knight";
 }

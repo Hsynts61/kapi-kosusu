@@ -135,6 +135,73 @@ export function getSkinDef(id?: string): SkinDefinition {
   return SKIN_DEFINITIONS.find((s) => s.id === id) ?? SKIN_DEFINITIONS[0];
 }
 
+export type HeroId = "tank" | "rocket" | "knight";
+
+export interface HeroDefinition {
+  id: HeroId;
+  name: string;
+  desc: string;
+  perkLabel: string;
+  cost: number;
+  bodyColor: string;
+  accentColor: string;
+  emoji: string;
+}
+
+export const HERO_DEFINITIONS: HeroDefinition[] = [
+  {
+    id: "tank",
+    name: "Kalkanlı Tank",
+    desc: "Ordunun önünde yürür; ilk 2 engel veya Boss darbesini göğüsler!",
+    perkLabel: "2x Darbe Kalkanı",
+    cost: 0,
+    bodyColor: "#0284c7",
+    accentColor: "#7dd3fc",
+    emoji: "🛡️",
+  },
+  {
+    id: "rocket",
+    name: "Roketçi Komando",
+    desc: "Her 2.5 sn'de patlayıcı 3D roket fırlatır; kapıları ve varilleri hızla eritir!",
+    perkLabel: "Otomatik 3D Roket",
+    cost: 600,
+    bodyColor: "#dc2626",
+    accentColor: "#fb923c",
+    emoji: "🚀",
+  },
+  {
+    id: "knight",
+    name: "Altın Şövalye",
+    desc: "Sürekli altın mıknatısı + her 4 sn'de düşmanları savuran şok dalgası!",
+    perkLabel: "Mıknatıs + Şok Dalgası",
+    cost: 1200,
+    bodyColor: "#ca8a04",
+    accentColor: "#fef08a",
+    emoji: "⚔️",
+  },
+];
+
+export function getHeroDef(id?: string): HeroDefinition {
+  return HERO_DEFINITIONS.find((h) => h.id === id) ?? HERO_DEFINITIONS[0];
+}
+
+export interface ChapterDefinition {
+  id: number; // 1..4
+  name: string;
+  startLevel: number;
+  endLevel: number;
+  starsRequired: number;
+  chestReward: number;
+  accent: string;
+}
+
+export const CHAPTER_DEFINITIONS: ChapterDefinition[] = [
+  { id: 1, name: "Çöl Kanyonu", startLevel: 1, endLevel: 5, starsRequired: 10, chestReward: 350, accent: "from-amber-500 to-orange-600" },
+  { id: 2, name: "Buzul Kalesi", startLevel: 6, endLevel: 10, starsRequired: 10, chestReward: 550, accent: "from-sky-400 to-blue-600" },
+  { id: 3, name: "Lav Yanardağı", startLevel: 11, endLevel: 15, starsRequired: 10, chestReward: 850, accent: "from-orange-500 to-red-700" },
+  { id: 4, name: "Siber Şehir", startLevel: 16, endLevel: 20, starsRequired: 10, chestReward: 1200, accent: "from-cyan-400 to-indigo-700" },
+];
+
 export type AvatarId =
   | "helmet"
   | "crown"
@@ -185,6 +252,10 @@ export interface PlayerProfile {
   unlocked_cannons: CannonId[];
   equipped_skin: SkinId;
   unlocked_skins: SkinId[];
+  equipped_hero: HeroId;
+  unlocked_heroes: HeroId[];
+  level_stars: Record<string, number>; // e.g. { "1": 3, "2": 2 }
+  claimed_chapters: number[]; // e.g. [1, 2]
   updated_at?: string;
 }
 
@@ -367,6 +438,10 @@ export function createDefaultProfile(playerId: string): PlayerProfile {
     unlocked_cannons: ["classic"],
     equipped_skin: "blue",
     unlocked_skins: ["blue"],
+    equipped_hero: "tank",
+    unlocked_heroes: ["tank"],
+    level_stars: {},
+    claimed_chapters: [],
     updated_at: new Date().toISOString(),
   };
 }
@@ -398,6 +473,13 @@ export function sanitizeSkin(raw: unknown): SkinId {
   return "blue";
 }
 
+export function sanitizeHero(raw: unknown): HeroId {
+  if (typeof raw === "string" && HERO_DEFINITIONS.some((h) => h.id === raw)) {
+    return raw as HeroId;
+  }
+  return "tank";
+}
+
 export function sanitizeCannonList(raw: unknown): CannonId[] {
   const set = new Set<CannonId>(["classic"]);
   const list = Array.isArray(raw)
@@ -424,6 +506,55 @@ export function sanitizeSkinList(raw: unknown): SkinId[] {
   return Array.from(set);
 }
 
+export function sanitizeHeroList(raw: unknown): HeroId[] {
+  const set = new Set<HeroId>(["tank"]);
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+    ? raw.split(",")
+    : [];
+  for (const item of list) {
+    set.add(sanitizeHero(item));
+  }
+  return Array.from(set);
+}
+
+export function sanitizeLevelStars(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return out;
+    }
+  }
+  if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+    for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+      const lvl = Number.parseInt(k, 10);
+      const stars = Number.parseInt(String(v), 10);
+      if (Number.isFinite(lvl) && lvl >= 1 && lvl <= 999 && Number.isFinite(stars)) {
+        out[String(lvl)] = Math.max(1, Math.min(3, stars));
+      }
+    }
+  }
+  return out;
+}
+
+export function sanitizeClaimedChapters(raw: unknown): number[] {
+  const set = new Set<number>();
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+    ? raw.split(",")
+    : [];
+  for (const item of list) {
+    const n = Number.parseInt(String(item), 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 20) set.add(n);
+  }
+  return Array.from(set);
+}
+
 export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProfile | null {
   if (!input.player_id || typeof input.player_id !== "string") return null;
   const playerId = input.player_id.trim().slice(0, 64);
@@ -443,6 +574,10 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
   const equippedSkin = sanitizeSkin(input.equipped_skin);
   if (!unlockedSkins.includes(equippedSkin)) unlockedSkins.push(equippedSkin);
 
+  const unlockedHeroes = sanitizeHeroList(input.unlocked_heroes);
+  const equippedHero = sanitizeHero(input.equipped_hero);
+  if (!unlockedHeroes.includes(equippedHero)) unlockedHeroes.push(equippedHero);
+
   return {
     player_id: playerId,
     username: sanitizeUsername(input.username),
@@ -461,6 +596,10 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     unlocked_cannons: unlockedCannons,
     equipped_skin: equippedSkin,
     unlocked_skins: unlockedSkins,
+    equipped_hero: equippedHero,
+    unlocked_heroes: unlockedHeroes,
+    level_stars: sanitizeLevelStars(input.level_stars),
+    claimed_chapters: sanitizeClaimedChapters(input.claimed_chapters),
     updated_at: new Date().toISOString(),
   };
 }

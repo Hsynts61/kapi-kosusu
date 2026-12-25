@@ -94,6 +94,20 @@ export class Mob3DEngine {
 
   private units: MobUnit3D[] = [];
   private gates: Gate3D[] = [];
+  private barricades: {
+    x: number;
+    z: number;
+    width: number;
+    hp: number;
+    destroyed: boolean;
+    mesh: THREE.Mesh;
+  }[] = [];
+  private enemyShells: {
+    x: number;
+    z: number;
+    mesh: THREE.Mesh;
+  }[] = [];
+  private enemyCannonTimer = 3.8;
   private nextUnitId = 1;
 
   private fortressHp = 350;
@@ -360,8 +374,28 @@ export class Mob3DEngine {
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
     }
+    for (const s of this.enemyShells) this.scene.remove(s.mesh);
+    this.enemyShells = [];
+    this.barricades = [];
     this.gates = [];
     let gid = 1;
+
+    // Spawn Destructible 3D Barricade in the center-left lane
+    const barMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2.8, 1.35, 0.7),
+      new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 })
+    );
+    barMesh.position.set(-1.9, 0.7, -2.0);
+    barMesh.castShadow = true;
+    this.worldGroup.add(barMesh);
+    this.barricades.push({
+      x: -1.9,
+      z: -2.0,
+      width: 2.8,
+      hp: Math.round(14 + lvl * 4),
+      destroyed: false,
+      mesh: barMesh,
+    });
 
     const addGate = (
       x: number,
@@ -844,6 +878,69 @@ export class Mob3DEngine {
       this.enemyChampionTimer = Math.max(5.5, 9.5 - this.config.levelNumber * 0.2);
     }
 
+    // Enemy Counter-Cannon firing red explosive shells from Kızıl Kale!
+    this.enemyCannonTimer -= dt;
+    if (this.enemyCannonTimer <= 0 && this.fortressHp > 0) {
+      this.enemyCannonTimer = Math.max(2.8, 4.6 - this.config.levelNumber * 0.08);
+      const sx = (Math.random() - 0.5) * 6.2;
+      const shellMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.55, 10, 8),
+        new THREE.MeshStandardMaterial({
+          color: 0xef4444,
+          emissive: 0xf97316,
+          emissiveIntensity: 0.85,
+        })
+      );
+      shellMesh.position.set(sx, 1.0, FORTRESS_Z + 1.5);
+      this.scene.add(shellMesh);
+      this.enemyShells.push({ x: sx, z: FORTRESS_Z + 1.5, mesh: shellMesh });
+    }
+
+    for (let i = this.enemyShells.length - 1; i >= 0; i--) {
+      const sh = this.enemyShells[i];
+      sh.z += 11.5 * dt;
+      sh.mesh.position.z = sh.z;
+      let exploded = sh.z > DEFENSE_Z;
+      for (const u of this.units) {
+        if (u.team === "blue" && u.hp > 0 && Math.abs(u.z - sh.z) < 1.1 && Math.abs(u.x - sh.x) < 1.1) {
+          u.hp = Math.max(0, u.hp - 3);
+          exploded = true;
+        }
+      }
+      if (exploded) {
+        this.particles.spawnExplosion(sh.x, 0.9, sh.z);
+        this.scene.remove(sh.mesh);
+        this.enemyShells.splice(i, 1);
+      }
+    }
+
+    // Blue units smashing Destructible 3D Barricades!
+    for (const bar of this.barricades) {
+      if (bar.destroyed) continue;
+      for (const u of this.units) {
+        if (
+          u.team === "blue" &&
+          u.hp > 0 &&
+          Math.abs(u.z - bar.z) < 0.9 &&
+          Math.abs(u.x - bar.x) < bar.width * 0.52
+        ) {
+          bar.hp -= u.isChampion ? 5 : 1;
+          u.hp = Math.max(0, u.hp - (u.isChampion ? 1 : u.hp));
+          this.particles.spawnBurst(u.x, 0.8, bar.z, 0xd97706, 4, 6);
+          if (bar.hp <= 0) {
+            bar.destroyed = true;
+            bar.mesh.visible = false;
+            this.runCoins += 25;
+            this.score += 150;
+            soundEngine.playExplosion();
+            this.particles.spawnExplosion(bar.x, 1.0, bar.z);
+            this.particles.spawnPopup(bar.x, 2.8, bar.z, "BARİKAT YIKILDI! +25", "#fde047", 1.1);
+            break;
+          }
+        }
+      }
+    }
+
     const newlySpawned: MobUnit3D[] = [];
     let currentBlueCount = this.countTeam("blue");
 
@@ -976,8 +1073,10 @@ export class Mob3DEngine {
     this.cannonGroup.position.set(this.cannonX, 0, CANNON_Z + this.cannonRecoil * 0.35);
     this.chargeBarFill.scale.x = Math.max(0.05, this.championCharge / 100);
 
-    // Fortress hit flash scale
+    // Fortress hit flash scale & clean lobby badge visibility
     this.fortressGroup.scale.setScalar(this.fortressHitFlash > 0 ? 1.04 : 1.0);
+    this.fortressBadge.sprite.visible =
+      this.fortressHp > 0 && this.phase !== "ready";
 
     // Partition units into our 3 InstancedMesh soldier pools!
     const bluePoses: SoldierPose[] = [];

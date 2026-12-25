@@ -1,37 +1,57 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Coins, Crosshair, Lock, Sparkles, Users, X } from "lucide-react";
+import {
+  Check,
+  Coins,
+  Crosshair,
+  Lock,
+  Shield,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import {
   CANNON_DEFINITIONS,
+  HERO_DEFINITIONS,
   SKIN_DEFINITIONS,
   type CannonId,
+  type GameMode,
+  type HeroId,
   type PlayerProfile,
   type SkinId,
+  type UpgradeKey,
 } from "@/lib/types";
+import { UpgradeShop } from "./UpgradeShop";
 
 interface ArsenalModalProps {
   profile: PlayerProfile;
+  mode: GameMode;
   onClose: () => void;
   onSelectOrBuyCannon: (id: CannonId) => void;
   onSelectOrBuySkin: (id: SkinId) => void;
+  onSelectOrBuyHero: (id: HeroId) => void;
+  onBuyUpgrade: (key: UpgradeKey) => void;
 }
 
 export function ArsenalModal({
   profile,
+  mode,
   onClose,
   onSelectOrBuyCannon,
   onSelectOrBuySkin,
+  onSelectOrBuyHero,
+  onBuyUpgrade,
 }: ArsenalModalProps) {
-  const [tab, setTab] = useState<"cannons" | "skins">("cannons");
+  const [tab, setTab] = useState<"heroes" | "cannons" | "skins">("heroes");
 
   return (
     <div
-      className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/75 p-3.5 backdrop-blur-sm"
+      className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="animate-modal-pop flex max-h-[86%] w-full max-w-[365px] flex-col overflow-hidden rounded-3xl border border-white/20 bg-slate-900 text-white shadow-2xl"
+        className="animate-modal-pop flex max-h-[86%] w-full max-w-[368px] flex-col overflow-hidden rounded-3xl border border-white/20 bg-slate-900 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -41,7 +61,9 @@ export function ArsenalModal({
               <Sparkles className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-black leading-tight">Arsenal</h2>
+              <h2 className="text-base font-black leading-tight">
+                Arsenal & Yükseltmeler
+              </h2>
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300 tabular-nums">
                 <Coins className="h-3 w-3" />
                 <span>{profile.coins.toLocaleString("tr-TR")} Altın</span>
@@ -60,37 +82,128 @@ export function ArsenalModal({
           </button>
         </div>
 
-        {/* Tab Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 border-b border-white/10 bg-slate-950/50 p-2.5">
+        {/* Permanent Stat Upgrades Bar */}
+        <div className="border-b border-white/10 bg-slate-950/40 p-2.5">
+          <UpgradeShop
+            profile={profile}
+            mode={mode}
+            onBuyUpgrade={onBuyUpgrade}
+            compact
+          />
+        </div>
+
+        {/* 3-Tab Switcher: Kahramanlar | Toplar | Kostümler */}
+        <div className="grid grid-cols-3 gap-1 border-b border-white/10 bg-slate-950/60 p-2">
+          <button
+            type="button"
+            onClick={() => setTab("heroes")}
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition ${
+              tab === "heroes"
+                ? "bg-emerald-500 text-white shadow"
+                : "bg-slate-800/70 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Shield className="h-3.5 w-3.5" />
+            <span>Kahraman</span>
+          </button>
           <button
             type="button"
             onClick={() => setTab("cannons")}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition ${
               tab === "cannons"
                 ? "bg-sky-500 text-white shadow"
                 : "bg-slate-800/70 text-slate-300 hover:text-white"
             }`}
           >
             <Crosshair className="h-3.5 w-3.5" />
-            <span>Özel Toplar</span>
+            <span>Toplar</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("skins")}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition ${
               tab === "skins"
                 ? "bg-amber-500 text-slate-950 shadow"
                 : "bg-slate-800/70 text-slate-300 hover:text-white"
             }`}
           >
             <Users className="h-3.5 w-3.5" />
-            <span>Ordu Kostümleri</span>
+            <span>Kostüm</span>
           </button>
         </div>
 
         {/* Item List */}
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
-          {tab === "cannons"
+        <div className="flex-1 space-y-2 overflow-y-auto p-3">
+          {tab === "heroes"
+            ? HERO_DEFINITIONS.map((h) => {
+                const unlocked = profile.unlocked_heroes.includes(h.id);
+                const equipped = profile.equipped_hero === h.id;
+                const canAfford = profile.coins >= h.cost;
+
+                return (
+                  <div
+                    key={h.id}
+                    className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 transition ${
+                      equipped
+                        ? "bg-emerald-500/20 ring-2 ring-emerald-400"
+                        : "bg-slate-800/75 ring-1 ring-white/10"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 overflow-hidden">
+                      <div
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl shadow-inner ring-2 ring-white/25"
+                        style={{
+                          background: `linear-gradient(135deg, ${h.accentColor}, ${h.bodyColor})`,
+                        }}
+                      >
+                        {h.emoji}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-black text-white">
+                          {h.name}
+                        </div>
+                        <div className="mt-0.5 inline-block rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                          {h.perkLabel}
+                        </div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                          {h.desc}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked && !canAfford}
+                      onClick={() => onSelectOrBuyHero(h.id)}
+                      className={`flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-black transition active:scale-95 ${
+                        equipped
+                          ? "bg-emerald-500 text-white"
+                          : unlocked
+                          ? "bg-sky-500 text-white hover:bg-sky-400"
+                          : canAfford
+                          ? "bg-amber-400 text-slate-950 hover:bg-amber-300"
+                          : "cursor-not-allowed bg-slate-700 text-slate-400"
+                      }`}
+                    >
+                      {equipped ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Aktif</span>
+                        </>
+                      ) : unlocked ? (
+                        <span>Seç</span>
+                      ) : (
+                        <>
+                          {!canAfford && <Lock className="h-3 w-3" />}
+                          <Coins className="h-3 w-3" />
+                          <span>{h.cost}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })
+            : tab === "cannons"
             ? CANNON_DEFINITIONS.map((c) => {
                 const unlocked = profile.unlocked_cannons.includes(c.id);
                 const equipped = profile.equipped_cannon === c.id;
@@ -179,9 +292,7 @@ export function ArsenalModal({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden">
-                      <div
-                        className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-950/60 ring-2 ring-white/20"
-                      >
+                      <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-950/60 ring-2 ring-white/20">
                         <span
                           className="h-3.5 w-3.5 rounded-full"
                           style={{ backgroundColor: s.headColor }}
