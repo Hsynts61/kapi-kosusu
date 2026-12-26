@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensurePlayersTable, isDatabaseConfigured } from "@/lib/db";
+import { checkRateLimit, getClientIp, isValidPlayerId } from "@/lib/security";
 import {
   sanitizeAvatar,
   sanitizeCannon,
@@ -13,6 +14,9 @@ import {
   sanitizeSkinList,
   type PlayerProfile,
 } from "@/lib/types";
+
+const MAX_BODY_BYTES = 16_384;
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
 function mapRowToProfile(row: Record<string, unknown>): PlayerProfile {
   return {
@@ -44,26 +48,47 @@ function mapRowToProfile(row: Record<string, unknown>): PlayerProfile {
 }
 
 export async function GET(request: NextRequest) {
+  const ip = getClientIp(request);
+  const rl = checkRateLimit(`player-get:${ip}`, 60, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Çok fazla istek gönderildi." },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(rl.retryAfterSec),
+        },
+      }
+    );
+  }
+
   const playerId = request.nextUrl.searchParams.get("player_id")?.trim();
 
-  if (!playerId) {
+  if (!playerId || !isValidPlayerId(playerId)) {
     return NextResponse.json(
-      { error: "player_id parametresi gereklidir." },
-      { status: 400 }
+      { error: "Geçerli bir player_id parametresi gereklidir." },
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   if (!isDatabaseConfigured()) {
-    return NextResponse.json({
-      player: null,
-      storage: "local",
-    });
+    return NextResponse.json(
+      {
+        player: null,
+        storage: "local",
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   try {
     const sql = await ensurePlayersTable();
     if (!sql) {
-      return NextResponse.json({ player: null, storage: "local" });
+      return NextResponse.json(
+        { player: null, storage: "local" },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     const rows = await sql`
@@ -97,55 +122,125 @@ export async function GET(request: NextRequest) {
 
     const row = rows[0] as Record<string, unknown> | undefined;
     if (!row) {
-      return NextResponse.json({ player: null, storage: "neon" });
+      return NextResponse.json(
+        { player: null, storage: "neon" },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
-    return NextResponse.json({ player: mapRowToProfile(row), storage: "neon" });
+    return NextResponse.json(
+      { player: mapRowToProfile(row), storage: "neon" },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("[GET /api/player] Veritabanı hatası, yerel moda dönülüyor:", error);
-    return NextResponse.json({
-      player: null,
-      storage: "local",
-      fallback: true,
-    });
+    return NextResponse.json(
+      {
+        player: null,
+        storage: "local",
+        fallback: true,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 }
 
 export async function POST(request: NextRequest) {
+  const ip = getClientIp(request);
+  const rlIp = checkRateLimit(`player-post:${ip}`, 40, 60_000);
+  if (!rlIp.allowed) {
+    return NextResponse.json(
+      { error: "Çok fazla kayıt isteği gönderildi." },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "Retry-After": String(rlIp.retryAfterSec),
+        },
+      }
+    );
+  }
+
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return NextResponse.json(
+      { error: "İçerik tipi application/json olmalıdır." },
+      { status: 415, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json(
+      { error: "İstek boyutu sınırı aşıldı." },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  let rawText: string;
+  try {
+    rawText = await request.text();
+  } catch {
+    return NextResponse.json(
+      { error: "İstek gövdesi okunamadı." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (Buffer.byteLength(rawText, "utf8") > MAX_BODY_BYTES) {
+    return NextResponse.json(
+      { error: "İstek boyutu sınırı aşıldı." },
+      { status: 413, headers: NO_STORE_HEADERS }
+    );
+  }
+
   let body: Partial<PlayerProfile>;
   try {
-    body = (await request.json()) as Partial<PlayerProfile>;
+    body = JSON.parse(rawText) as Partial<PlayerProfile>;
   } catch {
     return NextResponse.json(
       { error: "Geçersiz JSON verisi." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json(
+      { error: "Geçersiz veri yapısı." },
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   const sanitized = sanitizePlayerPayload(body);
-  if (!sanitized) {
+  if (!sanitized || !isValidPlayerId(sanitized.player_id)) {
     return NextResponse.json(
       { error: "Geçerli bir player_id gereklidir." },
-      { status: 400 }
+      { status: 400, headers: NO_STORE_HEADERS }
     );
   }
 
   if (!isDatabaseConfigured()) {
-    return NextResponse.json({
-      ok: true,
-      player: sanitized,
-      storage: "local",
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        player: sanitized,
+        storage: "local",
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 
   try {
     const sql = await ensurePlayersTable();
     if (!sql) {
-      return NextResponse.json({
-        ok: true,
-        player: sanitized,
-        storage: "local",
-      });
+      return NextResponse.json(
+        {
+          ok: true,
+          player: sanitized,
+          storage: "local",
+        },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     const cannonsCsv = sanitized.unlocked_cannons.join(",");
@@ -251,18 +346,24 @@ export async function POST(request: NextRequest) {
     `;
 
     const row = rows[0] as Record<string, unknown>;
-    return NextResponse.json({
-      ok: true,
-      player: mapRowToProfile(row),
-      storage: "neon",
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        player: mapRowToProfile(row),
+        storage: "neon",
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     console.error("[POST /api/player] Veritabanı hatası, yerel moda dönülüyor:", error);
-    return NextResponse.json({
-      ok: true,
-      player: sanitized,
-      storage: "local",
-      fallback: true,
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        player: sanitized,
+        storage: "local",
+        fallback: true,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   }
 }

@@ -261,7 +261,8 @@ export interface PlayerProfile {
 
 export interface LeaderboardEntry {
   rank: number;
-  player_id: string;
+  public_id: string;
+  is_self?: boolean;
   username: string;
   avatar?: string;
   current_level: number;
@@ -448,7 +449,11 @@ export function createDefaultProfile(playerId: string): PlayerProfile {
 
 export function sanitizeUsername(raw: unknown): string {
   if (typeof raw !== "string") return generateRandomTurkishUsername();
-  const cleaned = raw.trim().replace(/\s+/g, " ").slice(0, 22);
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F<>"'`\\]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 22);
   return cleaned.length >= 2 ? cleaned : generateRandomTurkishUsername();
 }
 
@@ -530,11 +535,14 @@ export function sanitizeLevelStars(raw: unknown): Record<string, number> {
     }
   }
   if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+    let count = 0;
     for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+      if (count >= 100) break;
       const lvl = Number.parseInt(k, 10);
       const stars = Number.parseInt(String(v), 10);
       if (Number.isFinite(lvl) && lvl >= 1 && lvl <= 999 && Number.isFinite(stars)) {
         out[String(lvl)] = Math.max(1, Math.min(3, stars));
+        count += 1;
       }
     }
   }
@@ -555,10 +563,12 @@ export function sanitizeClaimedChapters(raw: unknown): number[] {
   return Array.from(set);
 }
 
+const SAFE_PLAYER_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+
 export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProfile | null {
   if (!input.player_id || typeof input.player_id !== "string") return null;
-  const playerId = input.player_id.trim().slice(0, 64);
-  if (playerId.length < 6) return null;
+  const playerId = input.player_id.trim();
+  if (!SAFE_PLAYER_ID_RE.test(playerId)) return null;
 
   const clampInt = (val: unknown, min: number, max: number, fallback: number) => {
     const n = typeof val === "number" ? Math.floor(val) : Number.parseInt(String(val), 10);
@@ -582,11 +592,11 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     player_id: playerId,
     username: sanitizeUsername(input.username),
     avatar: sanitizeAvatar(input.avatar),
-    current_level: clampInt(input.current_level, 1, 9999, 1),
-    mob_level: clampInt(input.mob_level, 1, 9999, 1),
-    coins: clampInt(input.coins, 0, 999_999_999, 0),
-    high_score: clampInt(input.high_score, 0, 999_999_999, 0),
-    mob_high_score: clampInt(input.mob_high_score, 0, 999_999_999, 0),
+    current_level: clampInt(input.current_level, 1, 999, 1),
+    mob_level: clampInt(input.mob_level, 1, 999, 1),
+    coins: clampInt(input.coins, 0, 50_000_000, 0),
+    high_score: clampInt(input.high_score, 0, 50_000_000, 0),
+    mob_high_score: clampInt(input.mob_high_score, 0, 50_000_000, 0),
     upgrade_squad: clampInt(input.upgrade_squad, 1, 200, 1),
     upgrade_income: clampInt(input.upgrade_income, 1, 200, 1),
     upgrade_power: clampInt(input.upgrade_power, 1, 200, 1),

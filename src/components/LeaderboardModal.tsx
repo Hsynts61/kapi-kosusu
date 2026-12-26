@@ -25,7 +25,10 @@ export function LeaderboardModal({
   const fetchLeaderboard = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/leaderboard", { cache: "no-store" });
+      const res = await fetch(
+        `/api/leaderboard?viewer_id=${encodeURIComponent(profile.player_id)}`,
+        { cache: "no-store" }
+      );
       if (res.ok) {
         const data = (await res.json()) as {
           entries: LeaderboardEntry[];
@@ -45,7 +48,10 @@ export function LeaderboardModal({
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/leaderboard", { cache: "no-store" });
+        const res = await fetch(
+          `/api/leaderboard?viewer_id=${encodeURIComponent(profile.player_id)}`,
+          { cache: "no-store" }
+        );
         if (res.ok && active) {
           const data = (await res.json()) as {
             entries: LeaderboardEntry[];
@@ -63,7 +69,7 @@ export function LeaderboardModal({
     return () => {
       active = false;
     };
-  }, []);
+  }, [profile.player_id]);
 
   const handleSaveName = async () => {
     const trimmed = nameInput.trim();
@@ -84,7 +90,8 @@ export function LeaderboardModal({
       : [
           {
             rank: 1,
-            player_id: profile.player_id,
+            public_id: "local-self",
+            is_self: true,
             username: profile.username,
             current_level: profile.current_level,
             high_score: profile.high_score,
@@ -212,7 +219,7 @@ export function LeaderboardModal({
           ) : (
             <div className="flex flex-col gap-1.5">
               {displayList.map((entry) => {
-                const isMe = entry.player_id === profile.player_id;
+                const isMe = Boolean(entry.is_self);
                 const rankColor =
                   entry.rank === 1
                     ? "bg-amber-400 text-slate-950"
@@ -224,7 +231,7 @@ export function LeaderboardModal({
 
                 return (
                   <div
-                    key={entry.player_id}
+                    key={`${entry.rank}-${entry.public_id}`}
                     className={`flex items-center justify-between rounded-2xl px-3 py-2 text-xs ${
                       isMe
                         ? "bg-sky-500/20 ring-1 ring-sky-400/60"
