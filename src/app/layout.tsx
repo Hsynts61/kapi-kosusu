@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { PwaRegister } from "@/components/PwaRegister";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,9 +14,22 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Kapı Koşusu — Matematik Kapısı Ordu Koşusu",
+  title: "Kapı Koşusu 3D — Matematik Kapısı Ordu Koşusu",
   description:
-    "Doğru matematik kapılarından geç, ordunu büyüt, engelleri aş ve dev Boss'u yen! Mobil öncelikli, akıcı 2.5D web oyunu.",
+    "Doğru matematik kapılarından geç, ordunu büyüt, engelleri aş ve dev Boss'u yen! Mobil öncelikli, akıcı 3D oyun.",
+  applicationName: "Kapı Koşusu 3D",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Kapı Koşusu 3D",
+  },
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {
@@ -37,6 +51,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="h-full overflow-hidden bg-slate-950 font-sans text-white">
+        <PwaRegister />
         {children}
       </body>
     </html>
