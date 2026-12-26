@@ -637,10 +637,10 @@ export class Runner3DEngine {
     this.ambientLight.color.setHex(this.biome.ambientColor);
     this.dirLight.color.setHex(this.biome.sunColor);
 
-    // Comfortable, readable tactical pace
-    this.trackLength = Math.min(280, 145 + (lvl - 1) * 8);
-    this.runSpeed = Math.min(18.5, 11.2 + (lvl - 1) * 0.32);
-    this.baseReward = Math.round(45 + lvl * 16);
+    // Progressive difficulty + generous reward scaling
+    this.trackLength = Math.min(340, 145 + (lvl - 1) * 10);
+    this.runSpeed = Math.min(20.5, 11.2 + (lvl - 1) * 0.38);
+    this.baseReward = Math.round(50 + lvl * 26 + Math.pow(lvl, 1.42) * 10);
     this.bossZ = -this.trackLength - 14;
 
     const totalLen = this.trackLength + 110;
@@ -794,7 +794,7 @@ export class Runner3DEngine {
         // Golden Weapon Upgrade Barrel cleanly separated from gates
         if (gateIdx === 0 || gateIdx === 2 || rng() < 0.34) {
           const bx = (rng() < 0.5 ? -1 : 1) * (1.3 + rng() * 1.3);
-          this.spawnBarrel("weapon", bx, midZ, 10 + lvl * 3);
+          this.spawnBarrel("weapon", bx, midZ, Math.round(10 + lvl * 3.8));
         }
 
         // Round 3D Golden ? Mystery Orb
@@ -808,18 +808,23 @@ export class Runner3DEngine {
         const hazRoll = rng();
         if (hazRoll < 0.35) {
           const ex = (rng() - 0.5) * 4.6;
-          this.spawnBarrel("explosive", ex, midZ - 5.5, 8 + lvl * 2);
+          this.spawnBarrel("explosive", ex, midZ - 5.5, Math.round(8 + lvl * 2.8));
         } else if (hazRoll < 0.68) {
           this.spawnSaw(midZ - 5.5, lvl, rng);
         } else {
           const px = (rng() < 0.5 ? -1 : 1) * 1.8;
-          this.spawnPatrol(px, midZ - 5.5, Math.round(6 + lvl * 2.2));
+          this.spawnPatrol(
+            px,
+            midZ - 5.5,
+            Math.round(6 + lvl * 2.8 + Math.pow(lvl, 1.2) * 0.8)
+          );
         }
 
-        // Coin line
+        // Coin line (scales generously with level!)
         const cx = (rng() - 0.5) * 4.8;
+        const coinVal = Math.round(3 + lvl * 1.4);
         for (let c = 0; c < 4; c++) {
-          this.spawnOrb("coin", cx, z - 5 - c * 2.4, 3 + Math.floor(lvl / 3));
+          this.spawnOrb("coin", cx, z - 5 - c * 2.4, coinVal);
         }
       }
 
@@ -924,9 +929,9 @@ export class Runner3DEngine {
     let goodOp: "add" | "mul" = rng() < 0.34 && idx > 0 ? "mul" : "add";
     let goodVal = goodOp === "mul" ? 2 : 6 + Math.floor(lvl * 1.3 + rng() * 6);
 
-    // Classic Last War feel: one negative red gate (-8 to -16) you can SHOOT to flip positive!
+    // Classic Last War feel: one negative red gate you can SHOOT to flip positive!
     let badOp: "add" | "div" | "mystery" = "add";
-    let badVal = -Math.round(6 + lvl * 1.1 + rng() * 6);
+    let badVal = -Math.round(6 + lvl * 1.8 + Math.pow(lvl, 1.15) * 0.6 + rng() * 6);
     if (idx === 0 && lvl === 1) {
       goodOp = "add";
       goodVal = 8;
@@ -941,15 +946,15 @@ export class Runner3DEngine {
     const right = makeHalf(1, leftGood ? badOp : goodOp, leftGood ? badVal : goodVal);
 
     this.worldGroup.add(group);
-    const moving = lvl >= 3 && idx > 0 && rng() < 0.35;
+    const moving = lvl >= 3 && idx > 0 && rng() < Math.min(0.75, 0.25 + lvl * 0.03);
     this.gates.push({
       z,
       left,
       right,
       group,
       moving,
-      moveSpeed: 1.2 + rng() * 0.8,
-      moveAmp: moving ? 0.9 : 0,
+      moveSpeed: 1.2 + Math.min(1.6, lvl * 0.07) + rng() * 0.7,
+      moveAmp: moving ? 0.95 : 0,
       movePhase: rng() * Math.PI * 2,
       offsetX: 0,
       triggered: false,
@@ -1066,10 +1071,10 @@ export class Runner3DEngine {
       baseX,
       z,
       moving,
-      moveSpeed: 1.5 + rng() * 1.0,
-      moveAmp: moving ? 2.5 : 0,
+      moveSpeed: 1.5 + Math.min(2.0, lvl * 0.08) + rng() * 0.8,
+      moveAmp: moving ? 2.55 : 0,
       movePhase: rng() * Math.PI * 2,
-      damage: Math.max(4, Math.round(4 + lvl * 0.85)),
+      damage: Math.max(4, Math.round(4 + lvl * 1.25)),
       hitCooldown: 0,
       mesh: group,
     });
@@ -1085,7 +1090,7 @@ export class Runner3DEngine {
       z,
       hp: count,
       maxHp: count,
-      rewardCoins: 10 + count,
+      rewardCoins: Math.round(12 + this.config.levelNumber * 4.5 + count),
       defeated: false,
       badge,
     });
@@ -1230,7 +1235,7 @@ export class Runner3DEngine {
   }
 
   private buildBoss(lvl: number): void {
-    this.bossMaxHp = Math.round(55 + Math.pow(lvl, 1.38) * 18);
+    this.bossMaxHp = Math.round(60 + lvl * 28 + Math.pow(lvl, 1.52) * 18);
     this.bossHp = this.bossMaxHp;
 
     const g = new THREE.Group();
@@ -2072,7 +2077,8 @@ export class Runner3DEngine {
       this.bossGroup.scale.setScalar(this.bossHitFlash > 0 ? 1.05 : 1.0);
     }
 
-    // Spawn telegraphed red warning lanes (1 lane in Phase 1, 2 lanes in enraged Phase 2!)
+    // Spawn telegraphed red warning lanes (faster & tougher at higher levels!)
+    const lvl = this.config.levelNumber;
     this.bossAttackTimer -= dt;
     if (this.bossAttackTimer <= 0 && this.bossHp > 0) {
       const lanes = [-2.5, 0, 2.5];
@@ -2084,10 +2090,13 @@ export class Runner3DEngine {
       for (const idx of chosenIndices) {
         this.spawnBossAttackLane(lanes[idx]);
       }
-      this.bossAttackTimer = this.bossPhase2Triggered ? 2.1 : 2.6;
+      this.bossAttackTimer = this.bossPhase2Triggered
+        ? Math.max(1.15, 2.1 - lvl * 0.045)
+        : Math.max(1.45, 2.6 - lvl * 0.05);
     }
 
     // Update active boss attacks
+    const projSpeed = 25 + Math.min(14, lvl * 0.65);
     for (let i = this.bossAttacks.length - 1; i >= 0; i--) {
       const atk = this.bossAttacks[i];
       if (!atk.fired) {
@@ -2101,7 +2110,7 @@ export class Runner3DEngine {
           soundEngine.playExplosion();
         }
       } else {
-        atk.projectileZ += 26 * dt;
+        atk.projectileZ += projSpeed * dt;
         atk.projectileMesh.position.z = atk.projectileZ;
         atk.projectileMesh.rotation.x += dt * 8;
 

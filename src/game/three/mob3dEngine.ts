@@ -514,14 +514,14 @@ export class Mob3DEngine {
     this.particles.clear();
 
     const lvl = Math.max(1, config.levelNumber);
-    this.fortressMaxHp = Math.round(240 + lvl * 115 + Math.pow(lvl, 1.3) * 25);
+    this.fortressMaxHp = Math.round(250 + lvl * 135 + Math.pow(lvl, 1.45) * 32);
     this.fortressHp = this.fortressMaxHp;
     this.fortressGroup.visible = true;
     this.fortressBadge.sprite.visible = true;
     this.updateFortressBadge();
 
     this.buildGates(lvl);
-    this.spawnEnemyWave(Math.min(14, 6 + lvl));
+    this.spawnEnemyWave(Math.min(20, 6 + Math.floor(lvl * 1.35)));
     this.emitHud(true);
   }
 
@@ -784,14 +784,15 @@ export class Mob3DEngine {
   }
 
   private spawnEnemyChampion(): void {
-    const hp = Math.round(22 + this.config.levelNumber * 14);
+    const lvl = this.config.levelNumber;
+    const hp = Math.round(25 + lvl * 18 + Math.pow(lvl, 1.3) * 4);
     this.units.push({
       id: this.nextUnitId++,
       team: "red",
       x: -1.6 + (Math.random() - 0.5) * 1.6,
       z: FORTRESS_Z + 2.0,
       vx: 0,
-      vz: 2.35,
+      vz: 2.35 + Math.min(1.6, lvl * 0.08),
       hp,
       maxHp: hp,
       isChampion: true,
@@ -868,20 +869,20 @@ export class Mob3DEngine {
 
     this.enemySpawnTimer -= dt;
     if (this.enemySpawnTimer <= 0) {
-      this.spawnEnemyWave(Math.min(20, 6 + Math.floor(this.config.levelNumber * 1.1)));
-      this.enemySpawnTimer = Math.max(2.1, 3.5 - this.config.levelNumber * 0.08);
+      this.spawnEnemyWave(Math.min(28, 6 + Math.floor(this.config.levelNumber * 1.4)));
+      this.enemySpawnTimer = Math.max(1.65, 3.5 - this.config.levelNumber * 0.1);
     }
 
     this.enemyChampionTimer -= dt;
     if (this.enemyChampionTimer <= 0) {
       this.spawnEnemyChampion();
-      this.enemyChampionTimer = Math.max(5.5, 9.5 - this.config.levelNumber * 0.2);
+      this.enemyChampionTimer = Math.max(4.5, 9.2 - this.config.levelNumber * 0.24);
     }
 
     // Enemy Counter-Cannon firing red explosive shells from Kızıl Kale!
     this.enemyCannonTimer -= dt;
     if (this.enemyCannonTimer <= 0 && this.fortressHp > 0) {
-      this.enemyCannonTimer = Math.max(2.8, 4.6 - this.config.levelNumber * 0.08);
+      this.enemyCannonTimer = Math.max(1.9, 4.4 - this.config.levelNumber * 0.12);
       const sx = (Math.random() - 0.5) * 6.2;
       const shellMesh = new THREE.Mesh(
         new THREE.SphereGeometry(0.55, 10, 8),
@@ -896,9 +897,10 @@ export class Mob3DEngine {
       this.enemyShells.push({ x: sx, z: FORTRESS_Z + 1.5, mesh: shellMesh });
     }
 
+    const shellSpeed = 11.5 + Math.min(6, this.config.levelNumber * 0.3);
     for (let i = this.enemyShells.length - 1; i >= 0; i--) {
       const sh = this.enemyShells[i];
-      sh.z += 11.5 * dt;
+      sh.z += shellSpeed * dt;
       sh.mesh.position.z = sh.z;
       let exploded = sh.z > DEFENSE_Z;
       for (const u of this.units) {
@@ -930,11 +932,19 @@ export class Mob3DEngine {
           if (bar.hp <= 0) {
             bar.destroyed = true;
             bar.mesh.visible = false;
-            this.runCoins += 25;
-            this.score += 150;
+            const barGold = Math.round(25 + this.config.levelNumber * 8);
+            this.runCoins += barGold;
+            this.score += 150 + this.config.levelNumber * 25;
             soundEngine.playExplosion();
             this.particles.spawnExplosion(bar.x, 1.0, bar.z);
-            this.particles.spawnPopup(bar.x, 2.8, bar.z, "BARİKAT YIKILDI! +25", "#fde047", 1.1);
+            this.particles.spawnPopup(
+              bar.x,
+              2.8,
+              bar.z,
+              `BARİKAT YIKILDI! +${barGold}`,
+              "#fde047",
+              1.1
+            );
             break;
           }
         }
@@ -1017,8 +1027,10 @@ export class Mob3DEngine {
           b.hp -= dBlue;
 
           if (r.hp <= 0) {
-            this.score += r.isChampion ? 180 : 12;
-            this.runCoins += r.isChampion ? 12 : 1;
+            const lvl = this.config.levelNumber;
+            const champGold = Math.round(14 + lvl * 4);
+            this.score += r.isChampion ? 180 + lvl * 25 : 12 + lvl * 2;
+            this.runCoins += r.isChampion ? champGold : Math.max(1, Math.round(1 + lvl * 0.35));
             soundEngine.playClashPop();
             this.particles.spawnBurst(
               r.x,
@@ -1029,7 +1041,14 @@ export class Mob3DEngine {
               7
             );
             if (r.isChampion) {
-              this.particles.spawnPopup(r.x, 2.8, r.z, "DEV ŞAMPİYON YENİLDİ!", "#fde047", 1.05);
+              this.particles.spawnPopup(
+                r.x,
+                2.8,
+                r.z,
+                `DEV ŞAMPİYON! +${champGold}`,
+                "#fde047",
+                1.05
+              );
               this.triggerShake(0.3, 0.2);
             }
           }
@@ -1142,9 +1161,10 @@ export class Mob3DEngine {
     }
 
     const survivingBlue = this.countTeam("blue");
+    const lvl = this.config.levelNumber;
     const baseReward = won
-      ? Math.round(60 + this.config.levelNumber * 18)
-      : Math.round(15 + this.config.levelNumber * 5);
+      ? Math.round(65 + lvl * 30 + Math.pow(lvl, 1.42) * 12)
+      : Math.round(20 + lvl * 9 + Math.pow(lvl, 1.25) * 3);
     const bonusMultiplier = won
       ? survivingBlue >= 80
         ? 3
