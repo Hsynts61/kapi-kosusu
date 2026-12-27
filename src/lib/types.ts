@@ -1,4 +1,4 @@
-export type GameMode = "runner" | "cannon";
+export type GameMode = "runner" | "cannon" | "king";
 export type UpgradeKey = "squad" | "income" | "power";
 
 export type CannonId = "classic" | "twin" | "rapid" | "titan";
@@ -240,9 +240,11 @@ export interface PlayerProfile {
   avatar: AvatarId;
   current_level: number;
   mob_level: number;
+  king_level: number;
   coins: number;
   high_score: number;
   mob_high_score: number;
+  king_high_score: number;
   upgrade_squad: number;
   upgrade_income: number;
   upgrade_power: number;
@@ -267,6 +269,7 @@ export interface LeaderboardEntry {
   avatar?: string;
   current_level: number;
   mob_level?: number;
+  king_level?: number;
   high_score: number;
   updated_at: string;
 }
@@ -359,7 +362,8 @@ export function getCommanderRank(profile: PlayerProfile): CommanderRank {
     profile.games_played * 40 +
     (profile.current_level - 1) * 180 +
     (profile.mob_level - 1) * 200 +
-    Math.floor((profile.high_score + profile.mob_high_score) / 25);
+    ((profile.king_level ?? 1) - 1) * 210 +
+    Math.floor((profile.high_score + profile.mob_high_score + (profile.king_high_score ?? 0)) / 25);
 
   let idx = 0;
   for (let i = RANKS.length - 1; i >= 0; i--) {
@@ -427,9 +431,11 @@ export function createDefaultProfile(playerId: string): PlayerProfile {
     avatar: "helmet",
     current_level: 1,
     mob_level: 1,
+    king_level: 1,
     coins: 0,
     high_score: 0,
     mob_high_score: 0,
+    king_high_score: 0,
     upgrade_squad: 1,
     upgrade_income: 1,
     upgrade_power: 1,
@@ -594,9 +600,11 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     avatar: sanitizeAvatar(input.avatar),
     current_level: clampInt(input.current_level, 1, 999, 1),
     mob_level: clampInt(input.mob_level, 1, 999, 1),
+    king_level: clampInt(input.king_level, 1, 999, 1),
     coins: clampInt(input.coins, 0, 50_000_000, 0),
     high_score: clampInt(input.high_score, 0, 50_000_000, 0),
     mob_high_score: clampInt(input.mob_high_score, 0, 50_000_000, 0),
+    king_high_score: clampInt(input.king_high_score, 0, 50_000_000, 0),
     upgrade_squad: clampInt(input.upgrade_squad, 1, 200, 1),
     upgrade_income: clampInt(input.upgrade_income, 1, 200, 1),
     upgrade_power: clampInt(input.upgrade_power, 1, 200, 1),

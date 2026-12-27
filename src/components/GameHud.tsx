@@ -142,7 +142,9 @@ export function GameHud({
             <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900/65 p-0.5 ring-1 ring-white/20 backdrop-blur-sm">
               <div
                 className={`h-full rounded-full transition-[width] duration-100 ${
-                  mode === "cannon"
+                  mode === "king"
+                    ? "bg-gradient-to-r from-emerald-400 to-amber-400"
+                    : mode === "cannon"
                     ? "bg-gradient-to-r from-amber-400 to-rose-500"
                     : "bg-gradient-to-r from-sky-400 to-emerald-400"
                 }`}
@@ -150,7 +152,7 @@ export function GameHud({
               />
             </div>
             <div className="flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-black text-white shadow ring-1 ring-white/40">
-              {mode === "cannon" ? "K" : "B"}
+              {mode === "king" ? "👑" : mode === "cannon" ? "K" : "B"}
             </div>
           </div>
 
@@ -161,6 +163,17 @@ export function GameHud({
                 {hud.score.toLocaleString("tr-TR")}
               </span>
             </div>
+
+            {mode === "king" && (
+              <>
+                <div className="rounded-full bg-amber-500/90 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow ring-1 ring-white/40 tabular-nums">
+                  🪙 {hud.runCoins}
+                </div>
+                <div className="rounded-full bg-blue-600/90 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-white/30 tabular-nums">
+                  🏰 Kale: {hud.squadCount}
+                </div>
+              </>
+            )}
 
             {mode === "runner" && hud.weaponName && (
               <div className="rounded-full bg-amber-500/90 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow ring-1 ring-white/40">

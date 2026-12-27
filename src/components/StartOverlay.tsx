@@ -2,6 +2,7 @@
 
 import {
   Crosshair,
+  Crown,
   Footprints,
   Gift,
   Hand,
@@ -39,25 +40,32 @@ export function StartOverlay({
   onOpenProfile,
 }: StartOverlayProps) {
   const isCannon = mode === "cannon";
+  const isKing = mode === "king";
   const hero = getHeroDef(profile.equipped_hero);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-14">
-      {/* Top 3D Title & Clean 2-Mode Pill */}
+      {/* Top 3D Title & Clean 3-Mode Pill */}
       <div className="flex flex-col items-center text-center">
         <div className="animate-float-3d flex flex-col items-center">
-          <h1 className="title-3d-extrude text-[30px] font-black leading-none tracking-tight text-white sm:text-[34px]">
-            {isCannon ? "ORDU TOPU 3D" : "KAPI KOŞUSU 3D"}
+          <h1 className="title-3d-extrude text-[28px] font-black leading-none tracking-tight text-white sm:text-[32px]">
+            {isKing
+              ? "KRAL SAVUNMASI 3D"
+              : isCannon
+              ? "ORDU TOPU 3D"
+              : "KAPI KOŞUSU 3D"}
           </h1>
           <p className="mt-1.5 rounded-full bg-slate-950/60 px-3 py-0.5 text-[11px] font-bold text-sky-100 backdrop-blur-sm">
-            {isCannon
+            {isKing
+              ? `Bölüm ${profile.king_level} • Kuleleri kur, kaleyi savun!`
+              : isCannon
               ? `Bölüm ${profile.mob_level} • Topu sürükle, kaleyi yık!`
               : `Bölüm ${selectedLevel} • Kahraman: ${hero.emoji} ${hero.name}`}
           </p>
         </div>
 
-        {/* Sleek 3D Mode Switcher */}
-        <div className="pointer-events-auto mt-2.5 grid w-full max-w-[260px] grid-cols-2 gap-1.5 rounded-2xl border-b-4 border-slate-950 bg-slate-900/85 p-1 shadow-2xl ring-1 ring-white/20 backdrop-blur-md">
+        {/* Sleek 3D 3-Mode Switcher */}
+        <div className="pointer-events-auto mt-2.5 grid w-full max-w-[338px] grid-cols-3 gap-1 rounded-2xl border-b-4 border-slate-950 bg-slate-900/85 p-1 shadow-2xl ring-1 ring-white/20 backdrop-blur-md">
           <button
             id="btn-mode-runner"
             type="button"
@@ -65,14 +73,14 @@ export function StartOverlay({
               e.stopPropagation();
               onSelectMode("runner");
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-black transition active:translate-y-0.5 ${
-              !isCannon
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition active:translate-y-0.5 ${
+              mode === "runner"
                 ? "border-b-2 border-sky-700 bg-gradient-to-b from-sky-400 to-blue-600 text-white shadow"
                 : "text-slate-300 hover:text-white"
             }`}
           >
-            <Footprints className="h-3.5 w-3.5" />
-            <span>Kapı Koşusu</span>
+            <Footprints className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Kapı Koşusu</span>
           </button>
 
           <button
@@ -82,19 +90,36 @@ export function StartOverlay({
               e.stopPropagation();
               onSelectMode("cannon");
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-black transition active:translate-y-0.5 ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition active:translate-y-0.5 ${
               isCannon
                 ? "border-b-2 border-rose-800 bg-gradient-to-b from-amber-400 to-rose-600 text-white shadow"
                 : "text-slate-300 hover:text-white"
             }`}
           >
-            <Crosshair className="h-3.5 w-3.5" />
-            <span>Ordu Topu</span>
+            <Crosshair className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Ordu Topu</span>
+          </button>
+
+          <button
+            id="btn-mode-king"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectMode("king");
+            }}
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition active:translate-y-0.5 ${
+              isKing
+                ? "border-b-2 border-emerald-800 bg-gradient-to-b from-emerald-400 to-green-600 text-white shadow"
+                : "text-slate-300 hover:text-white"
+            }`}
+          >
+            <Crown className="h-3.5 w-3.5 shrink-0 text-amber-200" />
+            <span className="truncate">Kral Savun</span>
           </button>
         </div>
       </div>
 
-      {/* Wide Open Center Showcase for Live Orbiting 3D Squad + Hero / 3D Cannon */}
+      {/* Wide Open Center Showcase for Live Orbiting 3D Squad + Hero / 3D Cannon / Mounted King */}
       <div className="flex flex-1 flex-col items-center justify-end pb-3.5">
         <div className="pointer-events-auto flex flex-col items-center gap-2">
           <button
@@ -103,7 +128,9 @@ export function StartOverlay({
             onClick={onStart}
             onTouchStart={onStart}
             className={`relative flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl px-11 py-3.5 text-lg font-black tracking-wide text-white transition ${
-              isCannon
+              isKing
+                ? "btn-3d-play bg-gradient-to-b from-amber-400 via-emerald-500 to-green-700"
+                : isCannon
                 ? "btn-3d-play-cannon bg-gradient-to-b from-amber-400 via-orange-500 to-rose-600"
                 : "btn-3d-play bg-gradient-to-b from-emerald-400 via-emerald-500 to-teal-600"
             }`}

@@ -60,10 +60,11 @@ export async function GET(request: NextRequest) {
         avatar,
         current_level,
         mob_level,
-        GREATEST(high_score, mob_high_score) AS best_score,
+        king_level,
+        GREATEST(high_score, mob_high_score, king_high_score) AS best_score,
         updated_at
       FROM players
-      ORDER BY GREATEST(high_score, mob_high_score) DESC, GREATEST(current_level, mob_level) DESC, updated_at ASC
+      ORDER BY GREATEST(high_score, mob_high_score, king_high_score) DESC, GREATEST(current_level, mob_level, king_level) DESC, updated_at ASC
       LIMIT 50
     `;
 
@@ -77,6 +78,7 @@ export async function GET(request: NextRequest) {
         avatar: String(row.avatar ?? "helmet"),
         current_level: Number(row.current_level),
         mob_level: Number(row.mob_level ?? 1),
+        king_level: Number(row.king_level ?? 1),
         high_score: Number(row.best_score ?? 0),
         updated_at: row.updated_at
           ? new Date(row.updated_at as string).toISOString()

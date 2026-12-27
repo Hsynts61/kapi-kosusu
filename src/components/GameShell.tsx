@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Flame } from "lucide-react";
 import { soundEngine } from "@/audio/soundEngine";
 import type { MobControlConfig } from "@/game/mobControl/mobEngine";
+import { King3DEngine, type KingDefenseConfig } from "@/game/three/king3dEngine";
 import { Mob3DEngine } from "@/game/three/mob3dEngine";
 import { Runner3DEngine } from "@/game/three/runner3dEngine";
 import type { HudSnapshot, PlayerConfig, RunSummary } from "@/game/types";
@@ -139,15 +140,30 @@ function buildCannonConfig(profile: PlayerProfile): MobControlConfig {
   };
 }
 
+function buildKingConfig(profile: PlayerProfile): KingDefenseConfig {
+  const skin = getSkinDef(profile.equipped_skin);
+  return {
+    levelNumber: profile.king_level ?? 1,
+    startingGold: 45 + (Math.max(1, profile.upgrade_squad) - 1) * 8,
+    fireRate: getCannonFireRate(profile.upgrade_squad),
+    incomeMultiplier: getIncomeMultiplier(profile.upgrade_income, profile.equipped_skin),
+    unitPower: getUnitPower(profile.upgrade_power, profile.equipped_skin),
+    unitBodyColor: skin.bodyColor,
+    unitHeadColor: skin.headColor,
+  };
+}
+
 const INITIAL_SSR_PROFILE: PlayerProfile = {
   player_id: "init-placeholder",
   username: "Komutan",
   avatar: "helmet",
   current_level: 1,
   mob_level: 1,
+  king_level: 1,
   coins: 0,
   high_score: 0,
   mob_high_score: 0,
+  king_high_score: 0,
   upgrade_squad: 1,
   upgrade_income: 1,
   upgrade_power: 1,
@@ -175,6 +191,7 @@ export function GameShell() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const runnerEngineRef = useRef<Runner3DEngine | null>(null);
   const cannonEngineRef = useRef<Mob3DEngine | null>(null);
+  const kingEngineRef = useRef<King3DEngine | null>(null);
 
   const [mode, setMode] = useState<GameMode>("runner");
   const modeRef = useRef<GameMode>("runner");
@@ -289,9 +306,11 @@ export function GameShell() {
             avatar: sanitizeAvatar(remote.avatar || initial.avatar),
             current_level: Math.max(initial.current_level, remote.current_level),
             mob_level: Math.max(initial.mob_level, remote.mob_level ?? 1),
+            king_level: Math.max(initial.king_level ?? 1, remote.king_level ?? 1),
             coins: Math.max(initial.coins, remote.coins),
             high_score: Math.max(initial.high_score, remote.high_score),
             mob_high_score: Math.max(initial.mob_high_score, remote.mob_high_score ?? 0),
+            king_high_score: Math.max(initial.king_high_score ?? 0, remote.king_high_score ?? 0),
             upgrade_squad: Math.max(initial.upgrade_squad, remote.upgrade_squad),
             upgrade_income: Math.max(initial.upgrade_income, remote.upgrade_income),
             upgrade_power: Math.max(initial.upgrade_power, remote.upgrade_power),
@@ -321,6 +340,7 @@ export function GameShell() {
           saveLocalProfile(merged);
           runnerEngineRef.current?.updateReadySquad(buildRunnerConfig(merged, merged.current_level));
           cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(merged));
+          kingEngineRef.current?.updateReadyConfig(buildKingConfig(merged));
         } else if (data.storage === "neon") {
           void syncProfileToServer(initial);
         }
@@ -352,22 +372,28 @@ export function GameShell() {
     const handleComplete = (summary: RunSummary) => {
       const cur = profileRef.current;
       const isCannon = modeRef.current === "cannon";
-      const prevBest = isCannon ? cur.mob_high_score : cur.high_score;
+      const isKing = modeRef.current === "king";
+      const isRunner = modeRef.current === "runner";
+      const prevBest = isKing
+        ? cur.king_high_score ?? 0
+        : isCannon
+        ? cur.mob_high_score
+        : cur.high_score;
       setIsNewHighScore(summary.score > prevBest);
       setRunSummary(summary);
 
       const nextStars = { ...cur.level_stars };
-      if (!isCannon && summary.won) {
+      if (isRunner && summary.won) {
         const key = String(summary.levelNumber);
         nextStars[key] = Math.max(nextStars[key] ?? 0, summary.starsEarned ?? 1);
       }
 
       const nextCurrentLevel =
-        !isCannon && summary.won
+        isRunner && summary.won
           ? Math.max(cur.current_level, summary.levelNumber + 1)
           : cur.current_level;
 
-      if (!isCannon && summary.won) {
+      if (isRunner && summary.won) {
         selectedLevelRef.current = summary.levelNumber + 1;
         setSelectedLevel(summary.levelNumber + 1);
       }
@@ -376,13 +402,17 @@ export function GameShell() {
         ...cur,
         current_level: nextCurrentLevel,
         mob_level: isCannon && summary.won ? cur.mob_level + 1 : cur.mob_level,
+        king_level: isKing && summary.won ? (cur.king_level ?? 1) + 1 : (cur.king_level ?? 1),
         coins: cur.coins + summary.totalCoinsEarned,
-        high_score: isCannon
-          ? cur.high_score
-          : Math.max(cur.high_score, summary.score),
+        high_score: isRunner
+          ? Math.max(cur.high_score, summary.score)
+          : cur.high_score,
         mob_high_score: isCannon
           ? Math.max(cur.mob_high_score, summary.score)
           : cur.mob_high_score,
+        king_high_score: isKing
+          ? Math.max(cur.king_high_score ?? 0, summary.score)
+          : (cur.king_high_score ?? 0),
         games_played: cur.games_played + 1,
         total_wins: cur.total_wins + (summary.won ? 1 : 0),
         level_stars: nextStars,
@@ -421,7 +451,7 @@ export function GameShell() {
         engine.destroy();
         runnerEngineRef.current = null;
       };
-    } else {
+    } else if (mode === "cannon") {
       const engine = new Mob3DEngine(
         canvas,
         buildCannonConfig(activeProfile),
@@ -435,6 +465,21 @@ export function GameShell() {
       return () => {
         engine.destroy();
         cannonEngineRef.current = null;
+      };
+    } else {
+      const engine = new King3DEngine(
+        canvas,
+        buildKingConfig(activeProfile),
+        {
+          onHudUpdate: (snapshot) => setHud(snapshot),
+          onRunComplete: handleComplete,
+        }
+      );
+      kingEngineRef.current = engine;
+      engine.startLoop();
+      return () => {
+        engine.destroy();
+        kingEngineRef.current = null;
       };
     }
   }, [mode, commitProfile, commitDaily]);
@@ -665,8 +710,10 @@ export function GameShell() {
   const handleTriggerUlti = useCallback(() => {
     if (modeRef.current === "runner") {
       runnerEngineRef.current?.triggerUltimate();
-    } else {
+    } else if (modeRef.current === "cannon") {
       cannonEngineRef.current?.triggerUltimate();
+    } else {
+      kingEngineRef.current?.triggerUltimate();
     }
   }, []);
 
@@ -678,8 +725,10 @@ export function GameShell() {
       runnerEngineRef.current?.resetForConfig(
         buildRunnerConfig(profileRef.current, selectedLevelRef.current)
       );
-    } else {
+    } else if (modeRef.current === "cannon") {
       cannonEngineRef.current?.resetForConfig(buildCannonConfig(profileRef.current));
+    } else {
+      kingEngineRef.current?.resetForConfig(buildKingConfig(profileRef.current));
     }
   }, []);
 
@@ -694,8 +743,10 @@ export function GameShell() {
   const handleStartActiveEngine = useCallback(() => {
     if (modeRef.current === "runner") {
       runnerEngineRef.current?.startRun();
-    } else {
+    } else if (modeRef.current === "cannon") {
       cannonEngineRef.current?.startRun();
+    } else {
+      kingEngineRef.current?.startRun();
     }
   }, []);
 
@@ -819,6 +870,8 @@ export function GameShell() {
               {ultiReady
                 ? mode === "runner"
                   ? "METEOR!"
+                  : mode === "king"
+                  ? "OKLAR!"
                   : "SALDIRI!"
                 : `${hud.ultiCharge}%`}
             </span>
