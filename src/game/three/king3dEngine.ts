@@ -11,6 +11,12 @@ import {
   loadGameSettings,
   type GameSettings,
 } from "../core/settings";
+import { computeDdaMultiplier, loadDdaHistory } from "../core/balance";
+import {
+  getKingRouteForLevel,
+  type KingRouteProfile,
+  type RouteWaypoint,
+} from "../core/routes";
 import { ParticleSystem3D } from "./particles3d";
 import {
   AmbientAtmosphere3D,
@@ -63,6 +69,9 @@ interface DefenseEnemy {
   group: THREE.Group;
   hpFill: THREE.Mesh;
   frostAura: THREE.Mesh;
+  waypoints: RouteWaypoint[];
+  waypointIndex: number;
+  groundY: number;
   propellers?: THREE.Mesh[];
   legs?: THREE.Mesh[];
 }
@@ -265,6 +274,9 @@ export class King3DEngine {
   private torches: THREE.Mesh[] = [];
   private flags: THREE.Mesh[] = [];
   private nextEnemyId = 1;
+  private route: KingRouteProfile = getKingRouteForLevel(1);
+  private routeVisualGroup = new THREE.Group();
+  private spawnCounter = 0;
 
   // Shared Geometries & Materials
   private arrowGeom = new THREE.BoxGeometry(0.11, 0.11, 0.95);
@@ -371,6 +383,7 @@ export class King3DEngine {
     this.particles = new ParticleSystem3D(this.scene);
 
     this.buildEnvironment();
+    this.scene.add(this.routeVisualGroup);
     this.kingGroup = this.buildMountedKing();
     this.scene.add(this.kingGroup);
 
@@ -1121,7 +1134,13 @@ export class King3DEngine {
   private spawnEnemy(kind: EnemyKind): void {
     const lvl = this.config.levelNumber;
     const waveMult = 1 + (this.currentWave - 1) * 0.24;
-    const baseHp = Math.round((22 + lvl * 13 + Math.pow(lvl, 1.4) * 5.5) * waveMult);
+    const ddaMult = computeDdaMultiplier(loadDdaHistory());
+    const baseHp = Math.round(
+      (22 + lvl * 13 + Math.pow(lvl, 1.4) * 5.5) *
+        waveMult *
+        this.route.enemyHpScale *
+        ddaMult
+    );
     const baseSpeed = Math.min(4.6, 2.0 + (lvl - 1) * 0.14 + (this.currentWave - 1) * 0.12);
 
     const group = new THREE.Group();
@@ -1278,10 +1297,20 @@ export class King3DEngine {
     hpFill.rotation.x = -0.65;
     group.add(hpFill);
 
-    const laneJitter = (Math.random() - 0.5) * 1.7;
-    const ex = LANE_X + laneJitter;
-    const ez = LANE_START_Z;
-    group.position.set(ex, -1.65, ez);
+    const lanes = this.route.lanes;
+    const laneIdx = kind === "boss" ? 0 : this.spawnCounter % lanes.length;
+    this.spawnCounter += 1;
+    const chosenLane = lanes[laneIdx] ?? lanes[0];
+    const laneJitter = kind === "boss" ? 0 : (Math.random() - 0.5) * 0.85;
+    const waypoints: RouteWaypoint[] = chosenLane.map((pt, idx) => ({
+      x: idx === chosenLane.length - 1 ? pt.x : pt.x + laneJitter * 0.65,
+      z: pt.z,
+    }));
+    const startPt = waypoints[0] ?? { x: LANE_X, z: LANE_START_Z };
+    const ex = startPt.x;
+    const ez = startPt.z;
+    const startGroundY = ex < 2.2 ? 0.05 : -1.65;
+    group.position.set(ex, startGroundY, ez);
     this.scene.add(group);
 
     this.enemies.push({
@@ -1302,6 +1331,9 @@ export class King3DEngine {
       group,
       hpFill,
       frostAura,
+      waypoints,
+      waypointIndex: 1,
+      groundY: startGroundY,
       propellers,
       legs,
     });
@@ -1472,6 +1504,83 @@ export class King3DEngine {
     this.castleBadge.texture.needsUpdate = true;
   }
 
+  private buildRouteVisuals(): void {
+    while (this.routeVisualGroup.children.length > 0) {
+      this.routeVisualGroup.remove(this.routeVisualGroup.children[0]);
+    }
+
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const markerGeom = new THREE.ConeGeometry(0.28, 0.62, 4);
+    markerGeom.rotateX(Math.PI / 2);
+
+    // Draw directional invasion chevrons along every active lane so players can plan tower placements
+    for (const lane of this.route.lanes) {
+      for (let i = 0; i < lane.length - 1; i++) {
+        const a = lane[i];
+        const b = lane[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dist = Math.hypot(dx, dz);
+        const steps = Math.max(1, Math.floor(dist / 3.8));
+        const yaw = Math.atan2(dx, dz);
+        for (let s = 1; s <= steps; s++) {
+          const t = s / (steps + 1);
+          const mx = a.x + dx * t;
+          const mz = a.z + dz * t;
+          const my = mx < 2.2 ? 0.12 : -1.52;
+          const chevron = new THREE.Mesh(markerGeom, markerMat);
+          chevron.position.set(mx, my, mz);
+          chevron.rotation.y = yaw;
+          this.routeVisualGroup.add(chevron);
+        }
+      }
+    }
+
+    // Build 3D Stone & Timber Ambush Bridges when North Flank / Triple Pincer is active!
+    if (this.route.hasNorthBridge) {
+      const plankMat = new THREE.MeshStandardMaterial({
+        color: 0x78350f,
+        roughness: 0.85,
+      });
+      const stoneMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.75,
+      });
+      const torchMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+
+      // North bridge crossing from valley (x=4.5, z=-12) onto plateau (x=0.4, z=-9.8)
+      const bridgeN = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.32, 2.2), plankMat);
+      bridgeN.position.set(2.4, -0.75, -10.8);
+      bridgeN.rotation.z = -0.34;
+      bridgeN.rotation.y = 0.42;
+      bridgeN.castShadow = true;
+      bridgeN.receiveShadow = true;
+      this.routeVisualGroup.add(bridgeN);
+
+      // South ramp leading from plateau edge back to castle gate (x=0.4..3.9, z=2.5..8.6)
+      const bridgeS = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.32, 2.2), plankMat);
+      bridgeS.position.set(2.3, -0.78, 6.4);
+      bridgeS.rotation.z = -0.34;
+      bridgeS.rotation.y = -0.68;
+      bridgeS.castShadow = true;
+      bridgeS.receiveShadow = true;
+      this.routeVisualGroup.add(bridgeS);
+
+      // Flank warning braziers framing the plateau entry
+      for (const bz of [-9.8, -4.0, 2.2]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.3, 8), stoneMat);
+        post.position.set(1.45, 0.65, bz);
+        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), torchMat);
+        flame.position.set(1.45, 1.45, bz);
+        this.routeVisualGroup.add(post, flame);
+      }
+    }
+  }
+
   public resetForConfig(config: KingDefenseConfig): void {
     this.config = config;
     this.clearDynamicEntities();
@@ -1483,6 +1592,9 @@ export class King3DEngine {
     this.scene.add(this.kingGroup);
 
     const lvl = Math.max(1, config.levelNumber);
+    this.route = getKingRouteForLevel(lvl);
+    this.spawnCounter = 0;
+    this.buildRouteVisuals();
     const chapterIdx = Math.floor((lvl - 1) / 3) % 4;
     const themes: {
       bg: number;
@@ -1509,7 +1621,7 @@ export class King3DEngine {
     this.coinPopupTimer = 0;
 
     this.phase = "ready";
-    this.runGold = config.startingGold;
+    this.runGold = config.startingGold + this.route.bonusStartGold;
     this.totalGoldCollected = 0;
     this.score = 0;
     this.ultiCharge = 35;
@@ -1868,13 +1980,36 @@ export class King3DEngine {
       }
       const speedMult = e.slowTimer > 0 ? 0.55 : 1.0;
 
-      e.z += e.speed * speedMult * dt;
+      const targetWp = e.waypoints[Math.min(e.waypointIndex, e.waypoints.length - 1)];
+      if (targetWp) {
+        const dx = targetWp.x - e.x;
+        const dz = targetWp.z - e.z;
+        const dist = Math.hypot(dx, dz);
+        const step = e.speed * speedMult * dt;
+        if (dist <= step + 0.15) {
+          e.x = targetWp.x;
+          e.z = targetWp.z;
+          if (e.waypointIndex < e.waypoints.length - 1) {
+            e.waypointIndex += 1;
+          }
+        } else {
+          e.x += (dx / dist) * step;
+          e.z += (dz / dist) * step;
+          e.group.rotation.y = Math.atan2(dx, dz);
+        }
+      } else {
+        e.z += e.speed * speedMult * dt;
+      }
+
+      const desiredGroundY = e.x < 2.2 ? 0.05 : -1.65;
+      e.groundY += (desiredGroundY - e.groundY) * Math.min(1, dt * 6);
+
       e.bobPhase += dt * (e.kind === "raider" ? 11 : 3.2) * speedMult;
       const bobY =
         e.kind === "raider"
           ? Math.abs(Math.sin(e.bobPhase)) * 0.22
           : Math.sin(e.bobPhase) * 0.26;
-      e.group.position.set(e.x, -1.65 + bobY, e.z);
+      e.group.position.set(e.x, e.groundY + bobY, e.z);
 
       if (e.propellers) {
         for (const prop of e.propellers) prop.rotation.x += dt * 16;
@@ -2107,6 +2242,8 @@ export class King3DEngine {
           ? `Dalga ${this.currentWave}/${this.totalWaves} • ${remainingInWave}`
           : `Dalga ${this.currentWave}/${this.totalWaves}`,
       weaponName: `Kule Altını: ${this.runGold}`,
+      routeName: this.route.nameTr,
+      routeNameEn: this.route.nameEn,
       hitVignette: this.hitVignetteTimer > 0,
     });
   }

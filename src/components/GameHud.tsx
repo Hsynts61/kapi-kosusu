@@ -102,7 +102,7 @@ export function GameHud({
         </div>
 
         {/* Center Level + Biome Pill (guaranteed single-line!) */}
-        <div className="flex min-w-0 items-center justify-center">
+        <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
           <div className="flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2 py-1 text-[11px] font-black tracking-wide text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
             {hud.isEndless ? (
               <Flame className="h-3 w-3 shrink-0 text-orange-400" />
@@ -116,6 +116,11 @@ export function GameHud({
               </span>
             )}
           </div>
+          {hud.routeName && (
+            <span className="max-w-[175px] truncate rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-extrabold tracking-wide text-amber-200 ring-1 ring-amber-400/30 backdrop-blur-sm">
+              {lang === "en" && hud.routeNameEn ? hud.routeNameEn : hud.routeName}
+            </span>
+          )}
         </div>
 
         {/* Right Controls: Language, Leaderboard, Music, SFX */}

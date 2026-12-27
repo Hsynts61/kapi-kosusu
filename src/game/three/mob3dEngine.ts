@@ -11,6 +11,12 @@ import {
   loadGameSettings,
   type GameSettings,
 } from "../core/settings";
+import { computeDdaMultiplier, loadDdaHistory } from "../core/balance";
+import {
+  getMobArenaForLevel,
+  resolveBarrierSlide,
+  type MobArenaProfile,
+} from "../core/routes";
 import { ParticleSystem3D } from "./particles3d";
 import {
   AmbientAtmosphere3D,
@@ -146,6 +152,7 @@ export class Mob3DEngine {
   private paused = false;
   private timestep = new FixedTimestepAccumulator();
   private dragSensitivity = 1.0;
+  private arena: MobArenaProfile = getMobArenaForLevel(1);
   private cleanupContextRecovery: (() => void) | null = null;
 
   // Input
@@ -450,22 +457,57 @@ export class Mob3DEngine {
     this.gates = [];
     let gid = 1;
 
-    // Spawn Destructible 3D Barricade in the center-left lane
-    const barMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(2.8, 1.35, 0.7),
-      new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 })
-    );
-    barMesh.position.set(-1.9, 0.7, -2.0);
-    barMesh.castShadow = true;
-    this.worldGroup.add(barMesh);
-    this.barricades.push({
-      x: -1.9,
-      z: -2.0,
-      width: 2.8,
-      hp: Math.round(14 + lvl * 4),
-      destroyed: false,
-      mesh: barMesh,
+    // Render 3D Tactical Arena Corridor Barriers (Twin Lanes, Center Bastion, S-Baffle, Triple Lanes)
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.55,
+      metalness: 0.35,
     });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.25,
+      roughness: 0.35,
+      metalness: 0.5,
+    });
+    for (const b of this.arena.barriers) {
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(b.halfW * 2, b.height, b.halfD * 2),
+        wallMat
+      );
+      wall.position.set(b.x, b.height * 0.5, b.z);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      this.worldGroup.add(wall);
+
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(b.halfW * 2 + 0.14, 0.18, b.halfD * 2 + 0.14),
+        capMat
+      );
+      cap.position.set(b.x, b.height + 0.06, b.z);
+      this.worldGroup.add(cap);
+    }
+
+    // Spawn Destructible 3D Barricade only on open/baffle arenas so corridors stay navigable
+    if (this.arena.id === "open" || this.arena.id === "staggered_baffles") {
+      const barX = this.arena.id === "staggered_baffles" ? 2.1 : -1.9;
+      const barZ = this.arena.id === "staggered_baffles" ? -4.2 : -2.0;
+      const barMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 1.35, 0.7),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 })
+      );
+      barMesh.position.set(barX, 0.7, barZ);
+      barMesh.castShadow = true;
+      this.worldGroup.add(barMesh);
+      this.barricades.push({
+        x: barX,
+        z: barZ,
+        width: 2.6,
+        hp: Math.round(14 + lvl * 4),
+        destroyed: false,
+        mesh: barMesh,
+      });
+    }
 
     const addGate = (
       x: number,
@@ -515,22 +557,46 @@ export class Mob3DEngine {
       });
     };
 
-    const pattern = lvl % 3;
-    if (pattern === 1) {
-      // Stacking purple multiplier column on right + blue booster on left (screenshot layout!)
-      addGate(2.0, 4.0, 3.3, "mul", 2, "purple");
-      addGate(2.1, -0.2, 3.1, "mul", 3, "purple");
-      addGate(-2.1, 3.2, 2.8, "add", 2, "positive");
-      addGate(0, -4.6, 3.0, "mul", 2, "positive", true, 2.2, 1.35, 0.5);
-    } else if (pattern === 2) {
-      addGate(0, 4.2, 3.2, "mul", 2, "positive", true, 2.2, 1.25, 0);
-      addGate(0, -0.6, 3.0, "mul", 3, "purple", true, 2.3, 1.5, Math.PI);
-      addGate(2.0, -5.0, 2.8, "mul", 4, "purple");
+    if (this.arena.id === "twin_lanes") {
+      // Distinct Left & Right corridor multiplier combos
+      addGate(-2.45, 4.6, 2.9, "mul", 2, "purple");
+      addGate(2.45, 4.6, 2.9, "add", 3, "positive");
+      addGate(-2.45, -1.6, 2.7, "add", 2, "positive");
+      addGate(2.45, -1.6, 2.7, "mul", 3, "purple");
+    } else if (this.arena.id === "center_island") {
+      // Flanking left/right gates around the central bastion + moving upper booster
+      addGate(-2.65, 0.2, 2.6, "mul", 2, "purple");
+      addGate(2.65, 0.2, 2.6, "mul", 2, "purple");
+      addGate(0, 5.2, 3.2, "add", 3, "positive", true, 1.6, 1.25, 0);
+      addGate(0, -6.2, 3.0, "mul", 2, "positive", true, 2.0, 1.35, 1.2);
+    } else if (this.arena.id === "staggered_baffles") {
+      // S-maze corridor boosters
+      addGate(-2.35, 4.8, 2.8, "mul", 2, "purple");
+      addGate(2.35, -1.5, 2.8, "mul", 3, "purple");
+      addGate(-2.15, -6.4, 2.7, "add", 3, "positive");
+    } else if (this.arena.id === "triple_lanes") {
+      // 3 parallel siege lanes, each with its own tactical multiplier
+      addGate(-3.15, 4.5, 2.1, "mul", 2, "purple");
+      addGate(0, 4.5, 2.1, "mul", 3, "purple");
+      addGate(3.15, 4.5, 2.1, "add", 3, "positive");
+      addGate(0, -6.8, 3.2, "mul", 2, "positive", true, 2.1, 1.4, 0.7);
     } else {
-      addGate(2.0, 4.6, 3.2, "mul", 2, "purple");
-      addGate(2.0, 0.6, 3.0, "mul", 2, "purple");
-      addGate(2.1, -3.4, 2.9, "mul", 3, "purple");
-      addGate(-2.1, 1.8, 2.8, "add", 3, "positive", true, 0.9, 1.4, 1);
+      const pattern = lvl % 3;
+      if (pattern === 1) {
+        addGate(2.0, 4.0, 3.3, "mul", 2, "purple");
+        addGate(2.1, -0.2, 3.1, "mul", 3, "purple");
+        addGate(-2.1, 3.2, 2.8, "add", 2, "positive");
+        addGate(0, -4.6, 3.0, "mul", 2, "positive", true, 2.2, 1.35, 0.5);
+      } else if (pattern === 2) {
+        addGate(0, 4.2, 3.2, "mul", 2, "positive", true, 2.2, 1.25, 0);
+        addGate(0, -0.6, 3.0, "mul", 3, "purple", true, 2.3, 1.5, Math.PI);
+        addGate(2.0, -5.0, 2.8, "mul", 4, "purple");
+      } else {
+        addGate(2.0, 4.6, 3.2, "mul", 2, "purple");
+        addGate(2.0, 0.6, 3.0, "mul", 2, "purple");
+        addGate(2.1, -3.4, 2.9, "mul", 3, "purple");
+        addGate(-2.1, 1.8, 2.8, "add", 3, "positive", true, 0.9, 1.4, 1);
+      }
     }
   }
 
@@ -607,7 +673,13 @@ export class Mob3DEngine {
     this.particles.clear();
 
     const lvl = Math.max(1, config.levelNumber);
-    this.fortressMaxHp = Math.round(250 + lvl * 135 + Math.pow(lvl, 1.45) * 32);
+    this.arena = getMobArenaForLevel(lvl);
+    const ddaMult = computeDdaMultiplier(loadDdaHistory());
+    this.fortressMaxHp = Math.round(
+      (250 + lvl * 135 + Math.pow(lvl, 1.45) * 32) *
+        this.arena.fortressHpScale *
+        ddaMult
+    );
     this.fortressHp = this.fortressMaxHp;
     this.fortressGroup.visible = true;
     this.fortressBadge.sprite.visible = true;
@@ -857,13 +929,15 @@ export class Mob3DEngine {
   private spawnEnemyWave(count: number): void {
     const existing = this.countTeam("red");
     const toSpawn = Math.min(count, Math.max(0, MAX_RED_UNITS - existing));
-    const laneCenter = this.waveIndex % 2 === 0 ? -1.8 : -0.4;
+    const lanes = this.arena.spawnLaneXs;
+    const laneCenter = lanes[this.waveIndex % lanes.length];
+    const spread = lanes.length >= 3 ? 1.1 : 1.7;
     for (let i = 0; i < toSpawn; i++) {
       const hp = Math.max(1, Math.round(1.3 + this.config.levelNumber * 0.15));
       this.units.push({
         id: this.nextUnitId++,
         team: "red",
-        x: Math.max(-3.8, Math.min(3.8, laneCenter + (Math.random() - 0.5) * 2.4)),
+        x: Math.max(-3.8, Math.min(3.8, laneCenter + (Math.random() - 0.5) * spread)),
         z: FORTRESS_Z + 1.8 + Math.random() * 1.4,
         vx: (Math.random() - 0.5) * 0.3,
         vz: 3.1 + Math.random() * 0.7 + Math.min(1.4, this.config.levelNumber * 0.08),
@@ -880,11 +954,15 @@ export class Mob3DEngine {
 
   private spawnEnemyChampion(): void {
     const lvl = this.config.levelNumber;
-    const hp = Math.round(25 + lvl * 18 + Math.pow(lvl, 1.3) * 4);
+    const lanes = this.arena.spawnLaneXs;
+    const laneX = lanes[Math.floor(Math.random() * lanes.length)];
+    const hp = Math.round(
+      (25 + lvl * 18 + Math.pow(lvl, 1.3) * 4) * this.arena.fortressHpScale
+    );
     this.units.push({
       id: this.nextUnitId++,
       team: "red",
-      x: -1.6 + (Math.random() - 0.5) * 1.6,
+      x: Math.max(-3.4, Math.min(3.4, laneX + (Math.random() - 0.5) * 0.8)),
       z: FORTRESS_Z + 2.0,
       vx: 0,
       vz: 2.35 + Math.min(1.6, lvl * 0.08),
@@ -1057,6 +1135,18 @@ export class Mob3DEngine {
 
       if (u.team === "blue" && u.z < -7.5) {
         u.x += (0 - u.x) * dt * 1.8;
+      }
+
+      if (this.arena.barriers.length > 0) {
+        const slid = resolveBarrierSlide(
+          u.x,
+          u.z,
+          u.radius * 0.75,
+          this.arena.barriers,
+          ARENA_HALF_W
+        );
+        u.x = slid.x;
+        u.z = slid.z;
       }
 
       if (u.x < -ARENA_HALF_W + 0.5) {
@@ -1327,6 +1417,8 @@ export class Mob3DEngine {
       comboCount: 0,
       ultiCharge: Math.floor(this.ultiCharge),
       biomeName: "Kanyon Arenası",
+      routeName: this.arena.nameTr,
+      routeNameEn: this.arena.nameEn,
     });
   }
 

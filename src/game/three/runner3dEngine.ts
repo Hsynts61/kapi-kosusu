@@ -15,6 +15,14 @@ import {
   loadGameSettings,
   type GameSettings,
 } from "../core/settings";
+import { computeDdaMultiplier, loadDdaHistory } from "../core/balance";
+import {
+  getRunnerRouteForLevel,
+  isRunnerSplitGapAt,
+  sampleRunnerRoadCenter,
+  sampleRunnerRoadHalfWidth,
+  type RunnerRouteProfile,
+} from "../core/routes";
 import { ParticleSystem3D } from "./particles3d";
 import {
   AmbientAtmosphere3D,
@@ -64,6 +72,7 @@ interface ShootableGateHalf {
 
 interface GatePair3D {
   z: number; // negative world Z
+  baseX: number;
   left: ShootableGateHalf;
   right: ShootableGateHalf;
   group: THREE.Group;
@@ -116,6 +125,7 @@ interface Patrol3D {
 
 interface SkillPedestal3D {
   z: number;
+  baseX: number;
   triggered: boolean;
   leftKind: "rapid" | "shield" | "squad" | "gold";
   rightKind: "rapid" | "shield" | "squad" | "gold";
@@ -230,6 +240,8 @@ export class Runner3DEngine {
 
   private config: PlayerConfig;
   private biome: BiomeConfig;
+  private route: RunnerRouteProfile = getRunnerRouteForLevel(1, 145);
+  private splitGapHitCooldown = 0;
   private phase: GamePhase = "ready";
   private trackLength = 170;
   private runSpeed = 12.5;
@@ -719,8 +731,10 @@ export class Runner3DEngine {
     for (const w of this.sideWaters) w.dispose();
     this.sideWaters = [];
 
-    // Progressive difficulty + generous reward scaling
+    // Progressive difficulty + generous reward scaling + dynamic route topology
     this.trackLength = Math.min(340, 145 + (lvl - 1) * 10);
+    this.route = getRunnerRouteForLevel(lvl, this.trackLength);
+    this.splitGapHitCooldown = 0;
     this.runSpeed = Math.min(20.5, 11.2 + (lvl - 1) * 0.38);
     this.baseReward = Math.round(50 + lvl * 26 + Math.pow(lvl, 1.42) * 10);
     this.bossZ = -this.trackLength - 14;
@@ -739,16 +753,12 @@ export class Runner3DEngine {
     ground.receiveShadow = true;
     this.worldGroup.add(ground);
 
-    // 2. Textured 3D Highway Deck with Normal Map + Roughness Map
+    // 2. Textured 3D Highway Deck (Classic straight OR dynamic curved / narrowing / split twin bridges!)
     const roadTex = createRoadTexture(
       this.biome.roadBase,
       this.biome.roadStripe,
       this.biome.id === "cyber"
     );
-    roadTex.repeat.set(1, Math.round(totalLen / 12));
-    this.roadPbr.normalMap.repeat.set(1, Math.round(totalLen / 10));
-    this.roadPbr.roughnessMap.repeat.set(1, Math.round(totalLen / 10));
-    const roadGeom = new THREE.BoxGeometry(ROAD_HALF_W * 2, 0.3, totalLen);
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex,
       normalMap: this.roadPbr.normalMap,
@@ -757,10 +767,110 @@ export class Runner3DEngine {
       roughness: this.biome.slippery ? 0.16 : 0.82,
       metalness: this.biome.slippery ? 0.35 : 0.08,
     });
-    const road = new THREE.Mesh(roadGeom, roadMat);
-    road.position.set(0, -0.15, -totalLen * 0.5 + 15);
-    road.receiveShadow = true;
-    this.worldGroup.add(road);
+
+    const railMat = new THREE.MeshStandardMaterial({
+      color: this.biome.railColor,
+      emissive:
+        this.biome.id === "cyber" || this.biome.id === "lava"
+          ? this.biome.railColor
+          : 0x000000,
+      emissiveIntensity: 0.45,
+      roughness: 0.35,
+    });
+
+    if (this.route.id === "classic") {
+      roadTex.repeat.set(1, Math.round(totalLen / 12));
+      this.roadPbr.normalMap.repeat.set(1, Math.round(totalLen / 10));
+      this.roadPbr.roughnessMap.repeat.set(1, Math.round(totalLen / 10));
+      const roadGeom = new THREE.BoxGeometry(ROAD_HALF_W * 2, 0.3, totalLen);
+      const road = new THREE.Mesh(roadGeom, roadMat);
+      road.position.set(0, -0.15, -totalLen * 0.5 + 15);
+      road.receiveShadow = true;
+      this.worldGroup.add(road);
+
+      const railGeom = new THREE.BoxGeometry(0.35, 0.55, totalLen);
+      const railL = new THREE.Mesh(railGeom, railMat);
+      railL.position.set(-ROAD_HALF_W - 0.18, 0.22, -totalLen * 0.5 + 15);
+      const railR = railL.clone();
+      railR.position.x = ROAD_HALF_W + 0.18;
+      this.worldGroup.add(railL, railR);
+    } else {
+      // Dynamic segmented highway following curve, narrowing chokepoints, and split twin bridges
+      roadTex.repeat.set(1, 1);
+      this.roadPbr.normalMap.repeat.set(1, 1);
+      this.roadPbr.roughnessMap.repeat.set(1, 1);
+
+      const segLen = 4.0;
+      const zStart = 14;
+      const zEnd = -this.trackLength - 92;
+      const unitDeckGeom = new THREE.BoxGeometry(1, 0.3, segLen + 0.35);
+      const unitRailGeom = new THREE.BoxGeometry(0.32, 0.55, segLen + 0.35);
+      const chasmMat = new THREE.MeshBasicMaterial({
+        color: this.biome.id === "lava" ? 0xf97316 : 0x0284c7,
+        transparent: true,
+        opacity: 0.78,
+      });
+
+      for (let z = zStart; z > zEnd; z -= segLen) {
+        const zMid = z - segLen * 0.5;
+        const cxPrev = sampleRunnerRoadCenter(this.route, z, this.trackLength);
+        const cxMid = sampleRunnerRoadCenter(this.route, zMid, this.trackLength);
+        const cxNext = sampleRunnerRoadCenter(this.route, z - segLen, this.trackLength);
+        const hw = sampleRunnerRoadHalfWidth(this.route, zMid, this.trackLength);
+        const yaw = Math.atan2(cxNext - cxPrev, -segLen);
+
+        if (isRunnerSplitGapAt(this.route, zMid)) {
+          const gapW = this.route.gapHalfWidth;
+          const bridgeW = Math.max(1.8, hw - gapW);
+          const leftCx = cxMid - gapW - bridgeW * 0.5;
+          const rightCx = cxMid + gapW + bridgeW * 0.5;
+
+          const deckL = new THREE.Mesh(unitDeckGeom, roadMat);
+          deckL.scale.set(bridgeW, 1, 1);
+          deckL.position.set(leftCx, -0.15, zMid);
+          deckL.rotation.y = yaw;
+          deckL.receiveShadow = true;
+
+          const deckR = new THREE.Mesh(unitDeckGeom, roadMat);
+          deckR.scale.set(bridgeW, 1, 1);
+          deckR.position.set(rightCx, -0.15, zMid);
+          deckR.rotation.y = yaw;
+          deckR.receiveShadow = true;
+
+          const chasm = new THREE.Mesh(
+            new THREE.PlaneGeometry(gapW * 1.9, segLen + 0.3),
+            chasmMat
+          );
+          chasm.rotation.x = -Math.PI / 2;
+          chasm.position.set(cxMid, -0.02, zMid);
+
+          // Inner warning curbs framing the chasm
+          const innerL = new THREE.Mesh(unitRailGeom, railMat);
+          innerL.scale.set(0.6, 0.55, 1);
+          innerL.position.set(cxMid - gapW + 0.08, 0.14, zMid);
+          innerL.rotation.y = yaw;
+          const innerR = innerL.clone();
+          innerR.position.x = cxMid + gapW - 0.08;
+
+          this.worldGroup.add(deckL, deckR, chasm, innerL, innerR);
+        } else {
+          const deck = new THREE.Mesh(unitDeckGeom, roadMat);
+          deck.scale.set(hw * 2, 1, 1);
+          deck.position.set(cxMid, -0.15, zMid);
+          deck.rotation.y = yaw;
+          deck.receiveShadow = true;
+          this.worldGroup.add(deck);
+        }
+
+        const railL = new THREE.Mesh(unitRailGeom, railMat);
+        railL.position.set(cxMid - hw - 0.16, 0.22, zMid);
+        railL.rotation.y = yaw;
+        const railR = new THREE.Mesh(unitRailGeom, railMat);
+        railR.position.set(cxMid + hw + 0.16, 0.22, zMid);
+        railR.rotation.y = yaw;
+        this.worldGroup.add(railL, railR);
+      }
+    }
 
     // Layer 7: Mirror-Reflective Side Canals / Glacial Ice Lakes flanking the highway!
     const waterTint =
@@ -769,9 +879,10 @@ export class Runner3DEngine {
         : this.biome.id === "cyber"
         ? 0x06b6d4
         : 0x38bdf8;
+    const canalOffset = ROAD_HALF_W + 2.8 + this.route.curveAmp;
     for (const side of [-1, 1]) {
       const canal = createReflectiveWater(4.6, totalLen, waterTint);
-      canal.mesh.position.set(side * (ROAD_HALF_W + 2.8), -0.02, -totalLen * 0.5 + 15);
+      canal.mesh.position.set(side * canalOffset, -0.02, -totalLen * 0.5 + 15);
       this.worldGroup.add(canal.mesh);
       this.sideWaters.push(canal);
     }
@@ -787,20 +898,6 @@ export class Runner3DEngine {
     bossSpot.position.set(0, 9.5, this.bossZ);
     this.worldGroup.add(bossSpot);
 
-    // 3. Glowing Side Guardrails
-    const railGeom = new THREE.BoxGeometry(0.35, 0.55, totalLen);
-    const railMat = new THREE.MeshStandardMaterial({
-      color: this.biome.railColor,
-      emissive: this.biome.id === "cyber" || this.biome.id === "lava" ? this.biome.railColor : 0x000000,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
-    });
-    const railL = new THREE.Mesh(railGeom, railMat);
-    railL.position.set(-ROAD_HALF_W - 0.18, 0.22, -totalLen * 0.5 + 15);
-    const railR = railL.clone();
-    railR.position.x = ROAD_HALF_W + 0.18;
-    this.worldGroup.add(railL, railR);
-
     // 4. Roadside 3D Biome Scenery (Trees/Cacti, Ice Spires, Lava Pillars, Cyber Towers)
     const propPrimaryMat = new THREE.MeshStandardMaterial({
       color: this.biome.propPrimary,
@@ -814,8 +911,10 @@ export class Runner3DEngine {
     });
 
     for (let z = 6; z > -totalLen + 10; z -= 11) {
+      const roadCx = sampleRunnerRoadCenter(this.route, z, this.trackLength);
+      const roadHw = sampleRunnerRoadHalfWidth(this.route, z, this.trackLength);
       for (const side of [-1, 1]) {
-        const px = side * (ROAD_HALF_W + 2.4 + rng() * 5.5);
+        const px = roadCx + side * (roadHw + 2.4 + rng() * 5.5);
         const pz = z + (rng() - 0.5) * 4;
         const propGroup = new THREE.Group();
         propGroup.position.set(px, 0, pz);
@@ -903,41 +1002,64 @@ export class Runner3DEngine {
 
       const midZ = z - gateSpacing * 0.5;
       if (midZ > -this.trackLength + 14) {
+        const midCx = sampleRunnerRoadCenter(this.route, midZ, this.trackLength);
+        const midHw = sampleRunnerRoadHalfWidth(this.route, midZ, this.trackLength);
+        const safeSpan = Math.max(1.4, midHw - 1.15);
+        const pickLaneX = (zAt: number, preferSide?: -1 | 1): number => {
+          const cxAt = sampleRunnerRoadCenter(this.route, zAt, this.trackLength);
+          const hwAt = sampleRunnerRoadHalfWidth(this.route, zAt, this.trackLength);
+          if (isRunnerSplitGapAt(this.route, zAt)) {
+            const side = preferSide ?? (rng() < 0.5 ? -1 : 1);
+            const laneMid = this.route.gapHalfWidth + (hwAt - this.route.gapHalfWidth) * 0.5;
+            return cxAt + side * laneMid;
+          }
+          const span = Math.max(1.2, hwAt - 1.2);
+          return cxAt + (preferSide ? preferSide * (0.45 + rng() * 0.45) * span : (rng() - 0.5) * 2 * span);
+        };
+
         // Golden Weapon Upgrade Barrel cleanly separated from gates
         if (gateIdx === 0 || gateIdx === 2 || rng() < 0.34) {
-          const bx = (rng() < 0.5 ? -1 : 1) * (1.3 + rng() * 1.3);
+          const bx = pickLaneX(midZ, rng() < 0.5 ? -1 : 1);
           this.spawnBarrel("weapon", bx, midZ, Math.round(10 + lvl * 3.8));
         }
 
         // Round 3D Golden ? Mystery Orb
         if (gateIdx === 1 || rng() < 0.35) {
-          this.spawnOrb("mystery", (rng() - 0.5) * 4.8, midZ - 3.5, 0);
+          this.spawnOrb("mystery", pickLaneX(midZ - 3.5), midZ - 3.5, 0);
         } else if (rng() < 0.3) {
-          this.spawnOrb(rng() < 0.55 ? "shield" : "magnet", (rng() - 0.5) * 4.8, midZ - 3.5, 0);
+          this.spawnOrb(rng() < 0.55 ? "shield" : "magnet", pickLaneX(midZ - 3.5), midZ - 3.5, 0);
         }
 
         // Hazard cleanly spaced away from weapon barrel
         const hazRoll = rng();
         if (hazRoll < 0.35) {
-          const ex = (rng() - 0.5) * 4.6;
+          const ex = pickLaneX(midZ - 5.5);
           this.spawnBarrel("explosive", ex, midZ - 5.5, Math.round(8 + lvl * 2.8));
         } else if (hazRoll < 0.68) {
           this.spawnSaw(midZ - 5.5, lvl, rng);
         } else {
-          const px = (rng() < 0.5 ? -1 : 1) * 1.8;
+          const px = pickLaneX(midZ - 5.5, rng() < 0.5 ? -1 : 1);
           this.spawnPatrol(
             px,
             midZ - 5.5,
-            Math.round(6 + lvl * 2.8 + Math.pow(lvl, 1.2) * 0.8)
+            Math.round(
+              (6 + lvl * 2.8 + Math.pow(lvl, 1.2) * 0.8) * this.route.enemyHpScale
+            )
           );
         }
 
-        // Coin line (scales generously with level!)
-        const cx = (rng() - 0.5) * 4.8;
+        // Coin line (follows dynamic road center & bridge lanes!)
+        const coinSide: -1 | 1 = rng() < 0.5 ? -1 : 1;
+        const localCoinOffset = isRunnerSplitGapAt(this.route, z - 8)
+          ? coinSide * (this.route.gapHalfWidth + (midHw - this.route.gapHalfWidth) * 0.5)
+          : (rng() - 0.5) * 1.7 * safeSpan;
         const coinVal = Math.round(3 + lvl * 1.4);
         for (let c = 0; c < 4; c++) {
-          this.spawnOrb("coin", cx, z - 5 - c * 2.4, coinVal);
+          const cz = z - 5 - c * 2.4;
+          const coinCx = sampleRunnerRoadCenter(this.route, cz, this.trackLength);
+          this.spawnOrb("coin", coinCx + localCoinOffset, cz, coinVal);
         }
+        void midCx;
       }
 
       gateIdx++;
@@ -984,8 +1106,9 @@ export class Runner3DEngine {
     idx: number,
     rng: () => number
   ): void {
+    const roadCx = sampleRunnerRoadCenter(this.route, z, this.trackLength);
     const group = new THREE.Group();
-    group.position.set(0, 0, z);
+    group.position.set(roadCx, 0, z);
 
     const makeHalf = (
       side: -1 | 1,
@@ -1061,6 +1184,7 @@ export class Runner3DEngine {
     const moving = lvl >= 3 && idx > 0 && rng() < Math.min(0.75, 0.25 + lvl * 0.03);
     this.gates.push({
       z,
+      baseX: roadCx,
       left,
       right,
       group,
@@ -1155,8 +1279,9 @@ export class Runner3DEngine {
 
   private spawnSaw(z: number, lvl: number, rng: () => number): void {
     const group = new THREE.Group();
-    const moving = lvl >= 2 && rng() < 0.65;
-    const baseX = moving ? 0 : rng() < 0.5 ? -2.0 : 2.0;
+    const roadCx = sampleRunnerRoadCenter(this.route, z, this.trackLength);
+    const moving = lvl >= 2 && rng() < 0.65 && !isRunnerSplitGapAt(this.route, z);
+    const baseX = roadCx + (moving ? 0 : rng() < 0.5 ? -2.0 : 2.0);
     group.position.set(baseX, 0.6, z);
 
     const disc = new THREE.Mesh(
@@ -1209,8 +1334,9 @@ export class Runner3DEngine {
   }
 
   private spawnSkillPedestal(z: number, rng: () => number): void {
+    const roadCx = sampleRunnerRoadCenter(this.route, z, this.trackLength);
     const group = new THREE.Group();
-    group.position.set(0, 0, z);
+    group.position.set(roadCx, 0, z);
 
     const pool: ("rapid" | "shield" | "squad" | "gold")[] = [
       "rapid",
@@ -1267,6 +1393,7 @@ export class Runner3DEngine {
 
     this.pedestals.push({
       z,
+      baseX: roadCx,
       triggered: false,
       leftKind,
       rightKind,
@@ -1347,7 +1474,10 @@ export class Runner3DEngine {
   }
 
   private buildBoss(lvl: number): void {
-    this.bossMaxHp = Math.round(60 + lvl * 28 + Math.pow(lvl, 1.52) * 18);
+    const ddaMult = computeDdaMultiplier(loadDdaHistory());
+    this.bossMaxHp = Math.round(
+      (60 + lvl * 28 + Math.pow(lvl, 1.52) * 18) * this.route.enemyHpScale * ddaMult
+    );
     this.bossHp = this.bossMaxHp;
 
     const g = new THREE.Group();
@@ -1682,14 +1812,14 @@ export class Runner3DEngine {
       b.x += b.vx * dt;
       b.z += b.vz * dt;
 
-      let hit = b.life > 1.25 || Math.abs(b.x) > ROAD_HALF_W + 1;
+      let hit = b.life > 1.25 || Math.abs(b.x) > ROAD_HALF_W + this.route.curveAmp + 2.5;
 
       // 1. Hit Shootable Math Gates -> evolve negative red gates into positive blue gates!
       if (!hit) {
         for (const gate of this.gates) {
           if (gate.triggered) continue;
           if (Math.abs(b.z - gate.z) < 1.1) {
-            const relX = b.x - gate.offsetX;
+            const relX = b.x - (gate.baseX + gate.offsetX);
             const half = relX < 0 ? gate.left : gate.right;
             if (half.op === "add") {
               half.hitAccumulator += b.damage;
@@ -1924,8 +2054,11 @@ export class Runner3DEngine {
       if (gate.moving) {
         gate.offsetX =
           Math.sin(this.elapsedTime * gate.moveSpeed + gate.movePhase) * gate.moveAmp;
-        gate.group.position.x = gate.offsetX;
+        gate.group.position.x = gate.baseX + gate.offsetX;
       }
+    }
+    if (this.splitGapHitCooldown > 0) {
+      this.splitGapHitCooldown = Math.max(0, this.splitGapHitCooldown - dt);
     }
     for (const saw of this.saws) {
       saw.mesh.rotation.z += dt * 7.5;
@@ -1945,15 +2078,42 @@ export class Runner3DEngine {
         Math.sin(this.elapsedTime * 4 + orb.bobPhase) * 0.22;
     }
 
-    // Lateral steering (Slippery ice biome has smoother momentum!)
+    // Lateral steering (follows dynamic road centerline & narrowing chokepoint width!)
     if (this.phase === "running" || this.phase === "clashing") {
-      const keySpeed = 7.2;
-      if (this.keys.left) this.targetX = Math.max(-3.35, this.targetX - keySpeed * dt);
-      if (this.keys.right) this.targetX = Math.min(3.35, this.targetX + keySpeed * dt);
+      const roadCx =
+        this.phase === "running"
+          ? sampleRunnerRoadCenter(this.route, this.playerZ, this.trackLength)
+          : 0;
+      const roadHw =
+        this.phase === "running"
+          ? sampleRunnerRoadHalfWidth(this.route, this.playerZ, this.trackLength)
+          : ROAD_HALF_W;
+      const maxLocalX = Math.max(1.5, roadHw - 0.78);
 
+      const keySpeed = 7.2;
+      if (this.keys.left) this.targetX = Math.max(-maxLocalX, this.targetX - keySpeed * dt);
+      if (this.keys.right) this.targetX = Math.min(maxLocalX, this.targetX + keySpeed * dt);
+      const clampedLocalTarget = Math.max(-maxLocalX, Math.min(maxLocalX, this.targetX));
+
+      // Split-bridge chasm gentle nudge & fair penalty if player rides right over the central gap
+      if (this.phase === "running" && isRunnerSplitGapAt(this.route, this.playerZ)) {
+        const localRel = this.playerX - roadCx;
+        if (Math.abs(localRel) < this.route.gapHalfWidth * 0.92) {
+          const pushDir = localRel >= 0 ? 1 : -1;
+          const safeEdge = pushDir * (this.route.gapHalfWidth + 0.55);
+          this.targetX += (safeEdge - this.targetX) * Math.min(1, dt * 7);
+          if (this.splitGapHitCooldown <= 0 && this.squadCount > 1) {
+            this.splitGapHitCooldown = 0.7;
+            const loss = Math.max(1, Math.min(3, Math.ceil(this.squadCount * 0.08)));
+            this.applyHazardHit(loss, this.playerX, this.playerZ, "KÖPRÜ BOŞLUĞU!");
+          }
+        }
+      }
+
+      const desiredWorldX = roadCx + clampedLocalTarget;
       const followRate = this.biome.slippery ? 5.2 : 13.0;
       const prevX = this.playerX;
-      this.playerX += (this.targetX - this.playerX) * Math.min(1, dt * followRate);
+      this.playerX += (desiredWorldX - this.playerX) * Math.min(1, dt * followRate);
       const vx = (this.playerX - prevX) / Math.max(0.001, dt);
       this.playerLean += (Math.max(-0.32, Math.min(0.32, -vx * 0.04)) - this.playerLean) * Math.min(1, dt * 10);
 
@@ -1991,7 +2151,7 @@ export class Runner3DEngine {
       if (gate.triggered) continue;
       if (prevZ >= gate.z && this.playerZ <= gate.z + 0.6) {
         gate.triggered = true;
-        const side = this.playerX - gate.offsetX < 0 ? gate.left : gate.right;
+        const side = this.playerX - (gate.baseX + gate.offsetX) < 0 ? gate.left : gate.right;
         side.mesh.visible = false;
         this.applyGate(side);
       }
@@ -2003,7 +2163,7 @@ export class Runner3DEngine {
       if (prevZ >= ped.z && this.playerZ <= ped.z + 1.0) {
         ped.triggered = true;
         ped.group.visible = false;
-        const picked = this.playerX < 0 ? ped.leftKind : ped.rightKind;
+        const picked = this.playerX - ped.baseX < 0 ? ped.leftKind : ped.rightKind;
         soundEngine.playPowerUp();
         this.particles.spawnBurst(this.playerX, 1.2, ped.z, 0xfacc15, 22, 8);
 
@@ -2468,9 +2628,15 @@ export class Runner3DEngine {
       this.camera.lookAt(0, 1.35, this.playerZ - 6.5);
     } else {
       const isBoss = this.phase === "clashing";
+      const roadCx = isBoss
+        ? 0
+        : sampleRunnerRoadCenter(this.route, this.playerZ, this.trackLength);
+      const lookRoadCx = isBoss
+        ? 0
+        : sampleRunnerRoadCenter(this.route, this.playerZ - 14, this.trackLength);
       const desiredCamY = isBoss ? 12.2 : 9.4;
       const desiredCamZ = this.playerZ + (isBoss ? 14.5 : 11.4);
-      const desiredCamX = this.playerX * 0.32;
+      const desiredCamX = roadCx * 0.72 + (this.playerX - roadCx) * 0.34;
 
       const sx =
         this.shakeTime > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
@@ -2482,7 +2648,11 @@ export class Runner3DEngine {
       this.camera.position.z += (desiredCamZ - this.camera.position.z) * Math.min(1, dt * 7);
       this.camera.position.x += sx;
       this.camera.position.y += sy;
-      this.camera.lookAt(this.playerX * 0.2, isBoss ? 2.0 : 1.1, this.playerZ - 14);
+      this.camera.lookAt(
+        lookRoadCx * 0.75 + (this.playerX - roadCx) * 0.18,
+        isBoss ? 2.0 : 1.1,
+        this.playerZ - 14
+      );
     }
 
     // Keep shadow-casting directional light following the squad
@@ -2518,6 +2688,8 @@ export class Runner3DEngine {
       ultiCharge: Math.floor(this.ultiCharge),
       weaponName: weapon.name,
       biomeName: this.biome.name,
+      routeName: this.route.nameTr,
+      routeNameEn: this.route.nameEn,
       hitVignette: this.hitVignetteTimer > 0,
     });
   }

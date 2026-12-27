@@ -14,6 +14,15 @@ import {
   wrapSignedSave,
 } from "@/lib/integrity";
 import { createDefaultProfile, getUpgradeCost } from "@/lib/types";
+import {
+  getKingRouteForLevel,
+  getMobArenaForLevel,
+  getRunnerRouteForLevel,
+  isRunnerSplitGapAt,
+  resolveBarrierSlide,
+  sampleRunnerRoadCenter,
+  sampleRunnerRoadHalfWidth,
+} from "@/game/core/routes";
 
 describe("Math Gate Fairness & Calculation", () => {
   it("prevents impossible double-negative traps via ensureFairGatePair", () => {
@@ -158,5 +167,51 @@ describe("Economy Faucet & Sink Curve", () => {
     const c10 = getUpgradeCost("squad", 10);
     expect(c5).toBeGreaterThan(c1);
     expect(c10).toBeGreaterThan(c5);
+  });
+});
+
+describe("Dynamic Multi-Route Topologies (All 3 Modes)", () => {
+  it("rotates Runner 3D through distinct road layouts and keeps start/boss aligned", () => {
+    const r1 = getRunnerRouteForLevel(1, 160);
+    const r2 = getRunnerRouteForLevel(2, 170);
+    const r3 = getRunnerRouteForLevel(3, 180);
+    const r4 = getRunnerRouteForLevel(4, 190);
+    const r5 = getRunnerRouteForLevel(5, 200);
+
+    expect(new Set([r1.id, r2.id, r3.id, r4.id, r5.id]).size).toBe(5);
+    // Start and boss arena always smoothly align to center x = 0
+    expect(sampleRunnerRoadCenter(r2, 0, 170)).toBe(0);
+    expect(sampleRunnerRoadCenter(r2, -170, 170)).toBe(0);
+    expect(Math.abs(sampleRunnerRoadCenter(r2, -85, 170))).toBeGreaterThan(0);
+
+    // Split bridge activates mid-track chasm
+    expect(isRunnerSplitGapAt(r3, -90)).toBe(true);
+    expect(isRunnerSplitGapAt(r3, -5)).toBe(false);
+
+    // Chokepoint narrows safely without collapsing
+    const minW = sampleRunnerRoadHalfWidth(r4, -95, 190);
+    expect(minW).toBeGreaterThanOrEqual(2.4);
+    expect(minW).toBeLessThanOrEqual(4.2);
+  });
+
+  it("rotates Mob Control 3D through 5 arenas and slides units smoothly around barriers", () => {
+    const arenas = [1, 2, 3, 4, 5].map((l) => getMobArenaForLevel(l));
+    expect(new Set(arenas.map((a) => a.id)).size).toBe(5);
+
+    const twin = arenas[1];
+    expect(twin.barriers.length).toBeGreaterThan(0);
+    const slid = resolveBarrierSlide(0.1, -1.5, 0.45, twin.barriers, 4.6);
+    expect(slid.hit).toBe(true);
+    expect(Math.abs(slid.x)).toBeGreaterThanOrEqual(0.58 + 0.45 - 0.01);
+  });
+
+  it("rotates King Defense 3D through 5 invasion routes with fair HP scaling & bonus gold", () => {
+    const routes = [1, 2, 3, 4, 5].map((l) => getKingRouteForLevel(l));
+    expect(new Set(routes.map((r) => r.id)).size).toBe(5);
+    expect(routes[0].lanes.length).toBe(1);
+    expect(routes[3].hasNorthBridge).toBe(true);
+    expect(routes[4].lanes.length).toBe(3);
+    expect(routes[4].enemyHpScale).toBeLessThan(1.0);
+    expect(routes[4].bonusStartGold).toBeGreaterThan(0);
   });
 });

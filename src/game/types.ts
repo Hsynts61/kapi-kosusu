@@ -210,6 +210,8 @@ export interface HudSnapshot {
   ultiCharge: number; // 0 to 100
   weaponName?: string;
   biomeName?: string;
+  routeName?: string;
+  routeNameEn?: string;
   hitVignette?: boolean;
 }
 
