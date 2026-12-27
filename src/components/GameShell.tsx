@@ -16,6 +16,7 @@ import {
   type DailyQuestItem,
   type DailyState,
 } from "@/lib/quests";
+import { useLang } from "@/lib/i18n";
 import {
   CHAPTER_DEFINITIONS,
   createDefaultProfile,
@@ -209,6 +210,7 @@ const INITIAL_SSR_DAILY: DailyState = {
 };
 
 export function GameShell() {
+  const { t } = useLang();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const runnerEngineRef = useRef<Runner3DEngine | null>(null);
   const cannonEngineRef = useRef<Mob3DEngine | null>(null);
@@ -973,10 +975,10 @@ export function GameShell() {
             <span className="text-[10px] font-black leading-none">
               {ultiReady
                 ? mode === "runner"
-                  ? "METEOR!"
+                  ? t("METEOR!", "METEOR!")
                   : mode === "king"
-                  ? "OKLAR!"
-                  : "SALDIRI!"
+                  ? t("OKLAR!", "ARROWS!")
+                  : t("SALDIRI!", "STRIKE!")
                 : `${hud.ultiCharge}%`}
             </span>
           </button>

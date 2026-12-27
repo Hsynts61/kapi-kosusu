@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { HudSnapshot } from "@/game/types";
+import { useLang } from "@/lib/i18n";
 import { getAvatarOption, type GameMode, type PlayerProfile } from "@/lib/types";
 
 interface GameHudProps {
@@ -38,9 +39,11 @@ export function GameHud({
   onOpenLeaderboard,
   onOpenProfile,
 }: GameHudProps) {
+  const { lang, locale, toggleLang, t } = useLang();
+
   const levelLabel = hud.isEndless
-    ? `SONSUZ #${hud.levelNumber - 20}`
-    : `SV.${hud.levelNumber}`;
+    ? `${t("SONSUZ", "ENDLESS")} #${hud.levelNumber - 20}`
+    : `${t("SV.", "LV.")}${hud.levelNumber}`;
 
   const isActiveRun =
     hud.phase === "running" ||
@@ -51,36 +54,56 @@ export function GameHud({
     isActiveRun && mode !== "king" ? profile.coins + hud.runCoins : profile.coins;
   const avatar = getAvatarOption(profile.avatar);
 
+  const translateBiomeBadge = (raw?: string) => {
+    if (!raw || lang === "tr") return raw;
+    if (raw === "Çöl Kanyonu") return "Desert Canyon";
+    if (raw === "Buzul Kalesi") return "Glacier Fort";
+    if (raw === "Lav Yanardağı") return "Lava Volcano";
+    if (raw === "Siber Şehir") return "Cyber City";
+    if (raw === "Kanyon Arenası") return "Canyon Arena";
+    if (raw.startsWith("Dalga ")) return raw.replace("Dalga ", "Wave ");
+    return raw;
+  };
+
+  const translateWeaponBadge = (raw?: string) => {
+    if (!raw || lang === "tr") return raw;
+    if (raw.includes("Tabanca")) return raw.replace("Tabanca", "Pistol");
+    if (raw.includes("Taarruz Tüfeği")) return raw.replace("Taarruz Tüfeği", "Assault Rifle");
+    if (raw.includes("Pompalı")) return raw.replace("3'lü Pompalı", "Triple Shotgun");
+    if (raw.includes("Lazer Topu")) return raw.replace("Lazer Topu", "Laser Cannon");
+    return raw;
+  };
+
   return (
     <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-1.5 px-2.5 pt-2.5">
       {/* Top Bar — single-line locked so mobile never wraps */}
-      <div className="flex items-center justify-between gap-1.5">
+      <div className="flex items-center justify-between gap-1">
         {/* Left: Profile Avatar + Coins Pill */}
         <div className="pointer-events-auto flex shrink-0 items-center gap-1">
           <button
             id="btn-profile"
             type="button"
             onClick={onOpenProfile}
-            aria-label="Komutan Profili"
-            title="Komutan Profili"
+            aria-label={t("Komutan Profili", "Commander Profile")}
+            title={t("Komutan Profili", "Commander Profile")}
             className={`flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br ${avatar.bg} text-base shadow-lg ring-2 ring-white/40 transition active:scale-90`}
           >
             {avatar.emoji}
           </button>
           <div
             id="hud-coins"
-            className="flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2.5 py-1 text-amber-300 shadow-lg ring-1 ring-white/15 backdrop-blur-md"
+            className="flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2 py-1 text-amber-300 shadow-lg ring-1 ring-white/15 backdrop-blur-md"
           >
             <Coins className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span className="text-xs font-black tracking-tight text-white tabular-nums">
-              {displayedCoins.toLocaleString("tr-TR")}
+              {displayedCoins.toLocaleString(locale)}
             </span>
           </div>
         </div>
 
         {/* Center Level + Biome Pill (guaranteed single-line!) */}
         <div className="flex min-w-0 items-center justify-center">
-          <div className="flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2.5 py-1 text-[11px] font-black tracking-wide text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
+          <div className="flex items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2 py-1 text-[11px] font-black tracking-wide text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md">
             {hud.isEndless ? (
               <Flame className="h-3 w-3 shrink-0 text-orange-400" />
             ) : (
@@ -88,21 +111,31 @@ export function GameHud({
             )}
             <span>{levelLabel}</span>
             {hud.biomeName && (
-              <span className="max-w-[84px] truncate rounded bg-white/15 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-200">
-                {hud.biomeName}
+              <span className="max-w-[74px] truncate rounded bg-white/15 px-1 py-0.5 text-[9px] font-extrabold text-sky-200">
+                {translateBiomeBadge(hud.biomeName)}
               </span>
             )}
           </div>
         </div>
 
-        {/* Right Controls: Leaderboard, Music, SFX */}
+        {/* Right Controls: Language, Leaderboard, Music, SFX */}
         <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+          <button
+            id="btn-lang-toggle"
+            type="button"
+            onClick={toggleLang}
+            aria-label={t("İngilizceye geç", "Switch to Turkish")}
+            title={t("Dil: Türkçe (EN için dokun)", "Language: English (tap for TR)")}
+            className="flex h-8 items-center justify-center rounded-full bg-slate-900/80 px-2 text-[10px] font-black tracking-wider text-sky-200 shadow-lg ring-1 ring-white/15 backdrop-blur-md transition hover:bg-slate-800 active:scale-90"
+          >
+            {lang === "tr" ? "TR" : "EN"}
+          </button>
           <button
             id="btn-leaderboard"
             type="button"
             onClick={onOpenLeaderboard}
-            aria-label="En İyiler"
-            title="En İyiler (Top 50)"
+            aria-label={t("En İyiler", "Leaderboard")}
+            title={t("En İyiler (Top 50)", "Leaderboard (Top 50)")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/80 text-amber-400 shadow-lg ring-1 ring-white/15 backdrop-blur-md transition active:scale-90"
           >
             <Trophy className="h-3.5 w-3.5" />
@@ -111,8 +144,12 @@ export function GameHud({
             id="btn-music-toggle"
             type="button"
             onClick={onToggleMusic}
-            aria-label={musicMuted ? "Müziği Aç" : "Müziği Kapat"}
-            title={musicMuted ? "Müziği Aç" : "Müziği Kapat"}
+            aria-label={
+              musicMuted ? t("Müziği Aç", "Enable Music") : t("Müziği Kapat", "Mute Music")
+            }
+            title={
+              musicMuted ? t("Müziği Aç", "Enable Music") : t("Müziği Kapat", "Mute Music")
+            }
             className={`flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/80 shadow-lg ring-1 ring-white/15 backdrop-blur-md transition active:scale-90 ${
               musicMuted ? "text-slate-500" : "text-emerald-400"
             }`}
@@ -123,8 +160,8 @@ export function GameHud({
             id="btn-sound-toggle"
             type="button"
             onClick={onToggleMute}
-            aria-label={muted ? "Sesi Aç" : "Sesi Kapat"}
-            title={muted ? "Sesi Aç" : "Sesi Kapat"}
+            aria-label={muted ? t("Sesi Aç", "Enable SFX") : t("Sesi Kapat", "Mute SFX")}
+            title={muted ? t("Sesi Aç", "Enable SFX") : t("Sesi Kapat", "Mute SFX")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-900/80 text-white shadow-lg ring-1 ring-white/15 backdrop-blur-md transition active:scale-90"
           >
             {muted ? (
@@ -136,7 +173,7 @@ export function GameHud({
         </div>
       </div>
 
-      {/* Track / Fortress Progress Bar (shown only during active gameplay so lobby stays ultra clean!) */}
+      {/* Track / Fortress / Wave Progress Bar */}
       {isActiveRun && (
         <>
           <div className="mx-auto flex w-full max-w-[230px] items-center gap-2">
@@ -159,9 +196,9 @@ export function GameHud({
 
           <div className="mx-auto flex flex-wrap items-center justify-center gap-1.5">
             <div className="rounded-full bg-slate-900/70 px-3 py-0.5 text-[11px] font-bold text-sky-200 backdrop-blur-sm">
-              Skor:{" "}
+              {t("Skor:", "Score:")}{" "}
               <span className="font-black text-white tabular-nums">
-                {hud.score.toLocaleString("tr-TR")}
+                {hud.score.toLocaleString(locale)}
               </span>
             </div>
 
@@ -171,27 +208,27 @@ export function GameHud({
                   🪙 {hud.runCoins}
                 </div>
                 <div className="rounded-full bg-blue-600/90 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-white/30 tabular-nums">
-                  🏰 Kale: {hud.squadCount}
+                  🏰 {t("Kale:", "Castle:")} {hud.squadCount}
                 </div>
               </>
             )}
 
             {mode === "runner" && hud.weaponName && (
               <div className="rounded-full bg-amber-500/90 px-2.5 py-0.5 text-[11px] font-black text-slate-950 shadow ring-1 ring-white/40">
-                {hud.weaponName}
+                {translateWeaponBadge(hud.weaponName)}
               </div>
             )}
 
             {mode === "cannon" && (
               <div className="rounded-full bg-sky-600/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-white/30">
-                Ordu: {hud.squadCount}
+                {t("Ordu:", "Army:")} {hud.squadCount}
               </div>
             )}
 
             {hud.hasShield && (
               <div className="flex items-center gap-1 rounded-full bg-sky-500/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-sky-200/70">
                 <Shield className="h-3 w-3" />
-                <span>KALKAN</span>
+                <span>{t("KALKAN", "SHIELD")}</span>
               </div>
             )}
 
@@ -205,14 +242,16 @@ export function GameHud({
             {hud.powerBoostSeconds > 0 && (
               <div className="flex items-center gap-1 rounded-full bg-rose-500/90 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-amber-300/80">
                 <Flame className="h-3 w-3 text-amber-300" />
-                <span className="tabular-nums">2x GÜÇ {hud.powerBoostSeconds}s</span>
+                <span className="tabular-nums">
+                  {t("2x GÜÇ", "2x POWER")} {hud.powerBoostSeconds}s
+                </span>
               </div>
             )}
 
             {hud.comboCount >= 2 && (
               <div className="flex items-center gap-0.5 rounded-full bg-emerald-500/85 px-2.5 py-0.5 text-[11px] font-black text-white shadow ring-1 ring-emerald-200/70">
                 <Zap className="h-3 w-3" />
-                <span>{hud.comboCount}x KOMBO</span>
+                <span className="tabular-nums">x{hud.comboCount}</span>
               </div>
             )}
           </div>

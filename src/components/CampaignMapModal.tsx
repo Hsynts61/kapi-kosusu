@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Coins, Gift, Lock, Map, Play, Star, X } from "lucide-react";
+import { getChapterName, useLang } from "@/lib/i18n";
 import { CHAPTER_DEFINITIONS, type PlayerProfile } from "@/lib/types";
 
 interface CampaignMapModalProps {
@@ -18,6 +19,7 @@ export function CampaignMapModal({
   onSelectLevel,
   onClaimChapterChest,
 }: CampaignMapModalProps) {
+  const { lang, t } = useLang();
   const totalStars = Object.values(profile.level_stars).reduce((a, b) => a + b, 0);
 
   return (
@@ -37,11 +39,13 @@ export function CampaignMapModal({
             </div>
             <div>
               <h2 className="text-base font-black leading-tight">
-                Dünya Sefer Haritası
+                {t("Dünya Sefer Haritası", "World Campaign Map")}
               </h2>
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300">
                 <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                <span>{totalStars} / 60 Yıldız</span>
+                <span>
+                  {totalStars} / 60 {t("Yıldız", "Stars")}
+                </span>
               </div>
             </div>
           </div>
@@ -49,7 +53,7 @@ export function CampaignMapModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Haritayı Kapat"
+            aria-label={t("Haritayı Kapat", "Close Map")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-slate-300 hover:bg-white/20 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -81,9 +85,14 @@ export function CampaignMapModal({
                 >
                   <div>
                     <div className="text-[10px] font-black uppercase tracking-wider text-white/80">
-                      Bölge {ch.id} • Bölüm {ch.startLevel}-{ch.endLevel}
+                      {t(
+                        `Bölge ${ch.id} • Bölüm ${ch.startLevel}-${ch.endLevel}`,
+                        `Chapter ${ch.id} • Stages ${ch.startLevel}-${ch.endLevel}`
+                      )}
                     </div>
-                    <div className="text-sm font-black text-white">{ch.name}</div>
+                    <div className="text-sm font-black text-white">
+                      {getChapterName(ch.id, lang)}
+                    </div>
                   </div>
 
                   {/* Chapter Chest */}
@@ -102,7 +111,7 @@ export function CampaignMapModal({
                     {chestClaimed ? (
                       <>
                         <Check className="h-3.5 w-3.5" />
-                        <span>Açıldı</span>
+                        <span>{t("Açıldı", "Claimed")}</span>
                       </>
                     ) : canClaimChest ? (
                       <>
@@ -173,7 +182,12 @@ export function CampaignMapModal({
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-600 py-3 text-xs font-black text-white shadow-lg"
             >
               <Play className="h-4 w-4 fill-white" />
-              <span>Sonsuz Mod: Bölüm {profile.current_level} Oyna</span>
+              <span>
+                {t(
+                  `Sonsuz Mod: Bölüm ${profile.current_level} Oyna`,
+                  `Endless Mode: Play Stage ${profile.current_level}`
+                )}
+              </span>
               <Coins className="h-3.5 w-3.5 text-amber-200" />
             </button>
           )}

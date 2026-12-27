@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Cloud, Crown, HardDrive, Pencil, RefreshCw, Trophy, X } from "lucide-react";
+import { useLang } from "@/lib/i18n";
 import { getAvatarOption, type LeaderboardEntry, type PlayerProfile } from "@/lib/types";
 
 interface LeaderboardModalProps {
@@ -15,6 +16,7 @@ export function LeaderboardModal({
   onClose,
   onUpdateUsername,
 }: LeaderboardModalProps) {
+  const { locale, t } = useLang();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [storageMode, setStorageMode] = useState<"neon" | "local">("local");
   const [loading, setLoading] = useState(true);
@@ -94,7 +96,13 @@ export function LeaderboardModal({
             is_self: true,
             username: profile.username,
             current_level: profile.current_level,
-            high_score: profile.high_score,
+            mob_level: profile.mob_level,
+            king_level: profile.king_level,
+            high_score: Math.max(
+              profile.high_score,
+              profile.mob_high_score,
+              profile.king_high_score ?? 0
+            ),
             updated_at: profile.updated_at || new Date().toISOString(),
           },
         ];
@@ -116,18 +124,22 @@ export function LeaderboardModal({
             </div>
             <div>
               <h2 className="text-base font-black leading-tight">
-                En İyiler (Top 50)
+                {t("En İyiler (Top 50)", "Leaderboard (Top 50)")}
               </h2>
               <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-slate-400">
                 {storageMode === "neon" ? (
                   <>
                     <Cloud className="h-3 w-3 text-emerald-400" />
-                    <span className="text-emerald-300">Canlı Neon Postgres</span>
+                    <span className="text-emerald-300">
+                      {t("Canlı Neon Postgres", "Live Neon Postgres")}
+                    </span>
                   </>
                 ) : (
                   <>
                     <HardDrive className="h-3 w-3 text-sky-400" />
-                    <span className="text-sky-300">Yerel Mod (localStorage)</span>
+                    <span className="text-sky-300">
+                      {t("Yerel Mod (localStorage)", "Local Mode (localStorage)")}
+                    </span>
                   </>
                 )}
               </div>
@@ -138,7 +150,7 @@ export function LeaderboardModal({
             <button
               type="button"
               onClick={fetchLeaderboard}
-              aria-label="Yenile"
+              aria-label={t("Yenile", "Refresh")}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-slate-300 transition hover:bg-white/20 hover:text-white"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -147,7 +159,7 @@ export function LeaderboardModal({
               id="btn-close-leaderboard"
               type="button"
               onClick={onClose}
-              aria-label="Kapat"
+              aria-label={t("Kapat", "Close")}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-slate-300 transition hover:bg-white/20 hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -169,7 +181,7 @@ export function LeaderboardModal({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") handleSaveName();
                   }}
-                  placeholder="Takma adın..."
+                  placeholder={t("Takma adın...", "Your nickname...")}
                   className="w-full rounded-xl border border-sky-400/50 bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-white outline-none focus:border-sky-400"
                   autoFocus
                 />
@@ -186,7 +198,7 @@ export function LeaderboardModal({
               <>
                 <div className="flex flex-col">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Senin Profilin
+                    {t("Senin Profilin", "Your Profile")}
                   </span>
                   <span className="text-sm font-black text-white">
                     {profile.username}
@@ -202,7 +214,7 @@ export function LeaderboardModal({
                   className="flex items-center gap-1 rounded-xl bg-white/10 px-2.5 py-1.5 text-xs font-bold text-sky-300 transition hover:bg-white/20"
                 >
                   <Pencil className="h-3 w-3" />
-                  <span>Adı Değiştir</span>
+                  <span>{t("Adı Değiştir", "Edit Name")}</span>
                 </button>
               </>
             )}
@@ -214,7 +226,7 @@ export function LeaderboardModal({
           {loading ? (
             <div className="flex flex-col items-center justify-center py-10 text-xs font-semibold text-slate-400">
               <RefreshCw className="mb-2 h-5 w-5 animate-spin text-sky-400" />
-              <span>Sıralama yükleniyor...</span>
+              <span>{t("Sıralama yükleniyor...", "Loading leaderboard...")}</span>
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
@@ -254,22 +266,26 @@ export function LeaderboardModal({
                           <span className="truncate">{entry.username}</span>
                           {isMe && (
                             <span className="ml-1 rounded bg-sky-400/30 px-1 py-0.5 text-[9px] font-black text-sky-200">
-                              SEN
+                              {t("SEN", "YOU")}
                             </span>
                           )}
                         </div>
                         <div className="text-[10px] font-semibold text-slate-400">
                           {entry.current_level > 20
-                            ? `Sonsuz #${entry.current_level - 20}`
-                            : `Koşu Sv.${entry.current_level}`}
-                          {entry.mob_level ? ` • Top Sv.${entry.mob_level}` : ""}
-                          {entry.king_level ? ` • Kral Sv.${entry.king_level}` : ""}
+                            ? `${t("Sonsuz", "Endless")} #${entry.current_level - 20}`
+                            : `${t("Koşu Sv.", "Run Lv.")}${entry.current_level}`}
+                          {entry.mob_level
+                            ? ` • ${t("Top Sv.", "Mob Lv.")}${entry.mob_level}`
+                            : ""}
+                          {entry.king_level
+                            ? ` • ${t("Kral Sv.", "King Lv.")}${entry.king_level}`
+                            : ""}
                         </div>
                       </div>
                     </div>
 
                     <div className="ml-2 text-right font-black text-amber-300 tabular-nums">
-                      {entry.high_score.toLocaleString("tr-TR")}
+                      {entry.high_score.toLocaleString(locale)}
                     </div>
                   </div>
                 );
@@ -277,9 +293,10 @@ export function LeaderboardModal({
 
               {storageMode === "local" && (
                 <p className="mt-2 rounded-xl bg-slate-800/60 p-2.5 text-center text-[11px] leading-relaxed text-slate-400">
-                  Şu an çevrimdışı yerel moddasın. Vercel üzerinde{" "}
-                  <strong className="text-sky-300">Neon Postgres</strong>{" "}
-                  bağlandığında tüm oyuncularla canlı yarışabilirsin.
+                  {t(
+                    "Şu an çevrimdışı yerel moddasın. Bağlantı sağlandığında tüm oyuncularla canlı yarışabilirsin.",
+                    "You are currently in offline local mode. Reconnect to compete live with all players."
+                  )}
                 </p>
               )}
             </div>

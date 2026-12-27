@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Calendar, Check, Coins, Gift, Sparkles, Target, X } from "lucide-react";
+import { getQuestText, useLang } from "@/lib/i18n";
 import {
   STREAK_REWARDS,
   WHEEL_PRIZES,
@@ -24,9 +25,10 @@ export function QuestsModal({
   onClaimQuest,
   onSpinWheelWin,
 }: QuestsModalProps) {
+  const { lang, locale, t } = useLang();
   const [spinning, setSpinning] = useState(false);
   const [wheelDeg, setWheelDeg] = useState(0);
-  const [wonText, setWonText] = useState<string | null>(null);
+  const [wonCoins, setWonCoins] = useState<number | null>(null);
 
   const streakClaimedToday = daily.lastStreakClaimDate === daily.dateKey;
   const wheelSpunToday = daily.lastWheelSpinDate === daily.dateKey;
@@ -35,7 +37,7 @@ export function QuestsModal({
   const handleSpin = () => {
     if (spinning || wheelSpunToday) return;
     setSpinning(true);
-    setWonText(null);
+    setWonCoins(null);
     const chosenIdx = Math.floor(Math.random() * WHEEL_PRIZES.length);
     const prize = WHEEL_PRIZES[chosenIdx];
     const sliceDeg = 360 / WHEEL_PRIZES.length;
@@ -45,7 +47,7 @@ export function QuestsModal({
 
     window.setTimeout(() => {
       setSpinning(false);
-      setWonText(`TEBRİKLER! +${prize.coins} ALTIN!`);
+      setWonCoins(prize.coins);
       onSpinWheelWin(prize.coins);
     }, 2600);
   };
@@ -67,10 +69,13 @@ export function QuestsModal({
             </div>
             <div>
               <h2 className="text-base font-black leading-tight">
-                Görevler & Şans Çarkı
+                {t("Görevler & Şans Çarkı", "Quests & Lucky Wheel")}
               </h2>
               <span className="text-[11px] font-semibold text-slate-400">
-                Günlük ödüller, seri ve ücretsiz çark
+                {t(
+                  "Günlük ödüller, seri ve ücretsiz çark",
+                  "Daily rewards, streak & free spin"
+                )}
               </span>
             </div>
           </div>
@@ -79,7 +84,7 @@ export function QuestsModal({
             id="btn-close-quests"
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t("Kapat", "Close")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-slate-300 hover:bg-white/20 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -92,10 +97,12 @@ export function QuestsModal({
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
                 <Sparkles className="h-4 w-4" />
-                <span>Günlük Şans Çarkı</span>
+                <span>{t("Günlük Şans Çarkı", "Daily Lucky Wheel")}</span>
               </div>
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-sky-200">
-                {wheelSpunToday ? "Yarın Tekrar" : "1 Ücretsiz Hak"}
+                {wheelSpunToday
+                  ? t("Yarın Tekrar", "Tomorrow Again")
+                  : t("1 Ücretsiz Hak", "1 Free Spin")}
               </span>
             </div>
 
@@ -122,10 +129,18 @@ export function QuestsModal({
 
               <div className="flex flex-1 flex-col gap-1.5">
                 <div className="text-[11px] leading-snug text-slate-300">
-                  {wonText ? (
-                    <span className="font-black text-amber-300">{wonText}</span>
+                  {wonCoins !== null ? (
+                    <span className="font-black text-amber-300">
+                      {t(
+                        `TEBRİKLER! +${wonCoins} ALTIN!`,
+                        `CONGRATS! +${wonCoins} GOLD!`
+                      )}
+                    </span>
                   ) : (
-                    "Çarkı çevir, 1.000 Altın Jackpot şansını yakala!"
+                    t(
+                      "Çarkı çevir, 1.000 Altın Jackpot şansını yakala!",
+                      "Spin the wheel for a chance at the 1,000 Gold Jackpot!"
+                    )
                   )}
                 </div>
                 <button
@@ -142,10 +157,10 @@ export function QuestsModal({
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>
                     {spinning
-                      ? "Dönüyor..."
+                      ? t("Dönüyor...", "Spinning...")
                       : wheelSpunToday
-                      ? "Bugün Çevrildi"
-                      : "ÇARKI ÇEVİR!"}
+                      ? t("Bugün Çevrildi", "Spun Today")
+                      : t("ÇARKI ÇEVİR!", "SPIN WHEEL!")}
                   </span>
                 </button>
               </div>
@@ -157,10 +172,10 @@ export function QuestsModal({
             <div className="mb-2 flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
                 <Calendar className="h-4 w-4" />
-                <span>7 Günlük Giriş Serisi</span>
+                <span>{t("7 Günlük Giriş Serisi", "7-Day Login Streak")}</span>
               </div>
               <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
-                Gün {daily.streakDay}/7
+                {t(`Gün ${daily.streakDay}/7`, `Day ${daily.streakDay}/7`)}
               </span>
             </div>
 
@@ -183,7 +198,9 @@ export function QuestsModal({
                         : "bg-slate-900/70 text-slate-400"
                     }`}
                   >
-                    <span className="text-[9px] font-bold">G{dayNum}</span>
+                    <span className="text-[9px] font-bold">
+                      {t(`G${dayNum}`, `D${dayNum}`)}
+                    </span>
                     {isPast ? (
                       <Check className="mt-0.5 h-3.5 w-3.5" />
                     ) : (
@@ -210,27 +227,35 @@ export function QuestsModal({
               {streakClaimedToday ? (
                 <>
                   <Check className="h-4 w-4" />
-                  <span>Bugünkü Giriş Ödülü Alındı</span>
+                  <span>
+                    {t("Bugünkü Giriş Ödülü Alındı", "Today's Login Reward Claimed")}
+                  </span>
                 </>
               ) : (
                 <>
                   <Coins className="h-4 w-4" />
-                  <span>Günlük Ödülü Al (+{todayReward} Altın)</span>
+                  <span>
+                    {t(
+                      `Günlük Ödülü Al (+${todayReward} Altın)`,
+                      `Claim Daily Reward (+${todayReward} Gold)`
+                    )}
+                  </span>
                 </>
               )}
             </button>
           </div>
 
-          {/* 3 Daily Quests */}
+          {/* Daily Quests */}
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               <Target className="h-3.5 w-3.5 text-sky-400" />
-              <span>Bugünün Görevleri</span>
+              <span>{t("Bugünün Görevleri", "Today's Quests")}</span>
             </div>
 
             {daily.quests.map((q) => {
               const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
               const ready = !q.claimed && q.progress >= q.target;
+              const qt = getQuestText(q.id, lang);
 
               return (
                 <div
@@ -243,8 +268,8 @@ export function QuestsModal({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="text-xs font-black text-white">{q.title}</div>
-                      <div className="text-[11px] text-slate-400">{q.desc}</div>
+                      <div className="text-xs font-black text-white">{qt.title}</div>
+                      <div className="text-[11px] text-slate-400">{qt.desc}</div>
                     </div>
 
                     <button
@@ -262,12 +287,7 @@ export function QuestsModal({
                       {q.claimed ? (
                         <>
                           <Check className="h-3.5 w-3.5" />
-                          <span>Alındı</span>
-                        </>
-                      ) : ready ? (
-                        <>
-                          <Coins className="h-3 w-3" />
-                          <span>Al +{q.reward}</span>
+                          <span>{t("Alındı", "Claimed")}</span>
                         </>
                       ) : (
                         <>
@@ -279,16 +299,14 @@ export function QuestsModal({
                   </div>
 
                   <div className="mt-2 flex items-center gap-2">
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-950/75">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-950/70">
                       <div
-                        className={`h-full rounded-full transition-all ${
-                          q.claimed || ready ? "bg-emerald-400" : "bg-sky-400"
-                        }`}
+                        className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
                     <span className="text-[10px] font-bold text-slate-300 tabular-nums">
-                      {Math.min(q.progress, q.target)}/{q.target}
+                      {q.progress.toLocaleString(locale)}/{q.target.toLocaleString(locale)}
                     </span>
                   </div>
                 </div>

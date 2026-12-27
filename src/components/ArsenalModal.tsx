@@ -14,6 +14,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  getCannonText,
+  getHeroText,
+  getKingDoctrineText,
+  getSkinText,
+  useLang,
+} from "@/lib/i18n";
+import {
   CANNON_DEFINITIONS,
   HERO_DEFINITIONS,
   KING_DOCTRINE_DEFINITIONS,
@@ -49,6 +56,7 @@ export function ArsenalModal({
   onSelectOrBuyKingDoctrine,
   onBuyUpgrade,
 }: ArsenalModalProps) {
+  const { lang, locale, t } = useLang();
   const [upgradeMode, setUpgradeMode] = useState<GameMode>(mode);
   const [tab, setTab] = useState<"heroes" | "cannons" | "king" | "skins">(
     mode === "king" ? "king" : mode === "cannon" ? "cannons" : "heroes"
@@ -71,11 +79,13 @@ export function ArsenalModal({
             </div>
             <div>
               <h2 className="text-base font-black leading-tight">
-                Arsenal & Geliştirmeler
+                {t("Arsenal & Geliştirmeler", "Arsenal & Upgrades")}
               </h2>
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300 tabular-nums">
                 <Coins className="h-3 w-3" />
-                <span>{profile.coins.toLocaleString("tr-TR")} Altın</span>
+                <span>
+                  {profile.coins.toLocaleString(locale)} {t("Altın", "Gold")}
+                </span>
               </div>
             </div>
           </div>
@@ -84,7 +94,7 @@ export function ArsenalModal({
             id="btn-close-arsenal"
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t("Kapat", "Close")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-slate-300 hover:bg-white/20 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -107,7 +117,7 @@ export function ArsenalModal({
               }`}
             >
               <Footprints className="h-3 w-3" />
-              <span>Kapı Koşusu</span>
+              <span>{t("Kapı Koşusu", "Gate Runner")}</span>
             </button>
             <button
               type="button"
@@ -122,7 +132,7 @@ export function ArsenalModal({
               }`}
             >
               <Crosshair className="h-3 w-3" />
-              <span>Ordu Topu</span>
+              <span>{t("Ordu Topu", "Mob Cannon")}</span>
             </button>
             <button
               type="button"
@@ -137,7 +147,7 @@ export function ArsenalModal({
               }`}
             >
               <Crown className="h-3 w-3" />
-              <span>Kral Savun</span>
+              <span>{t("Kral Savun", "King Defense")}</span>
             </button>
           </div>
 
@@ -161,7 +171,7 @@ export function ArsenalModal({
             }`}
           >
             <Shield className="h-3 w-3 shrink-0" />
-            <span>Kahraman</span>
+            <span>{t("Kahraman", "Heroes")}</span>
           </button>
           <button
             type="button"
@@ -173,7 +183,7 @@ export function ArsenalModal({
             }`}
           >
             <Crosshair className="h-3 w-3 shrink-0" />
-            <span>Toplar</span>
+            <span>{t("Toplar", "Cannons")}</span>
           </button>
           <button
             type="button"
@@ -185,7 +195,7 @@ export function ArsenalModal({
             }`}
           >
             <Crown className="h-3 w-3 shrink-0" />
-            <span>Kraliyet</span>
+            <span>{t("Kraliyet", "Royals")}</span>
           </button>
           <button
             type="button"
@@ -197,7 +207,7 @@ export function ArsenalModal({
             }`}
           >
             <Users className="h-3 w-3 shrink-0" />
-            <span>Kostüm</span>
+            <span>{t("Kostüm", "Skins")}</span>
           </button>
         </div>
 
@@ -208,6 +218,7 @@ export function ArsenalModal({
                 const unlocked = profile.unlocked_heroes.includes(h.id);
                 const equipped = profile.equipped_hero === h.id;
                 const canAfford = profile.coins >= h.cost;
+                const txt = getHeroText(h.id, lang);
 
                 return (
                   <div
@@ -229,13 +240,13 @@ export function ArsenalModal({
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-black text-white">
-                          {h.name}
+                          {txt.name}
                         </div>
                         <div className="mt-0.5 inline-block rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                          {h.perkLabel}
+                          {txt.perk}
                         </div>
                         <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                          {h.desc}
+                          {txt.desc}
                         </div>
                       </div>
                     </div>
@@ -257,10 +268,10 @@ export function ArsenalModal({
                       {equipped ? (
                         <>
                           <Check className="h-3.5 w-3.5" />
-                          <span>Aktif</span>
+                          <span>{t("Aktif", "Active")}</span>
                         </>
                       ) : unlocked ? (
-                        <span>Seç</span>
+                        <span>{t("Seç", "Equip")}</span>
                       ) : (
                         <>
                           {!canAfford && <Lock className="h-3 w-3" />}
@@ -277,6 +288,7 @@ export function ArsenalModal({
                 const unlocked = profile.unlocked_cannons.includes(c.id);
                 const equipped = profile.equipped_cannon === c.id;
                 const canAfford = profile.coins >= c.cost;
+                const txt = getCannonText(c.id, lang);
 
                 return (
                   <div
@@ -303,13 +315,13 @@ export function ArsenalModal({
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-black text-white">
-                          {c.name}
+                          {txt.name}
                         </div>
                         <div className="mt-0.5 inline-block rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                          {c.perkLabel}
+                          {txt.perk}
                         </div>
                         <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                          {c.desc}
+                          {txt.desc}
                         </div>
                       </div>
                     </div>
@@ -331,10 +343,10 @@ export function ArsenalModal({
                       {equipped ? (
                         <>
                           <Check className="h-3.5 w-3.5" />
-                          <span>Aktif</span>
+                          <span>{t("Aktif", "Active")}</span>
                         </>
                       ) : unlocked ? (
-                        <span>Seç</span>
+                        <span>{t("Seç", "Equip")}</span>
                       ) : (
                         <>
                           {!canAfford && <Lock className="h-3 w-3" />}
@@ -351,6 +363,7 @@ export function ArsenalModal({
                 const unlocked = (profile.unlocked_king_doctrines ?? ["royal"]).includes(d.id);
                 const equipped = (profile.equipped_king_doctrine ?? "royal") === d.id;
                 const canAfford = profile.coins >= d.cost;
+                const txt = getKingDoctrineText(d.id, lang);
 
                 return (
                   <div
@@ -372,13 +385,13 @@ export function ArsenalModal({
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-black text-white">
-                          {d.name}
+                          {txt.name}
                         </div>
                         <div className="mt-0.5 inline-block rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
-                          {d.perkLabel}
+                          {txt.perk}
                         </div>
                         <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                          {d.desc}
+                          {txt.desc}
                         </div>
                       </div>
                     </div>
@@ -400,10 +413,10 @@ export function ArsenalModal({
                       {equipped ? (
                         <>
                           <Check className="h-3.5 w-3.5" />
-                          <span>Aktif</span>
+                          <span>{t("Aktif", "Active")}</span>
                         </>
                       ) : unlocked ? (
-                        <span>Seç</span>
+                        <span>{t("Seç", "Equip")}</span>
                       ) : (
                         <>
                           {!canAfford && <Lock className="h-3 w-3" />}
@@ -419,6 +432,7 @@ export function ArsenalModal({
                 const unlocked = profile.unlocked_skins.includes(s.id);
                 const equipped = profile.equipped_skin === s.id;
                 const canAfford = profile.coins >= s.cost;
+                const txt = getSkinText(s.id, lang);
 
                 return (
                   <div
@@ -441,13 +455,13 @@ export function ArsenalModal({
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-black text-white">
-                          {s.name}
+                          {txt.name}
                         </div>
                         <div className="mt-0.5 inline-block rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300">
-                          {s.perkLabel}
+                          {txt.perk}
                         </div>
                         <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
-                          {s.desc}
+                          {txt.desc}
                         </div>
                       </div>
                     </div>
@@ -469,10 +483,10 @@ export function ArsenalModal({
                       {equipped ? (
                         <>
                           <Check className="h-3.5 w-3.5" />
-                          <span>Aktif</span>
+                          <span>{t("Aktif", "Active")}</span>
                         </>
                       ) : unlocked ? (
-                        <span>Seç</span>
+                        <span>{t("Seç", "Equip")}</span>
                       ) : (
                         <>
                           {!canAfford && <Lock className="h-3 w-3" />}

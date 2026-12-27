@@ -2,6 +2,7 @@
 
 import { ArrowRight, Coins, RotateCcw, Sparkles, Star, Trophy } from "lucide-react";
 import type { RunSummary } from "@/game/types";
+import { useLang } from "@/lib/i18n";
 import type { GameMode, PlayerProfile, UpgradeKey } from "@/lib/types";
 import { UpgradeShop } from "./UpgradeShop";
 
@@ -24,29 +25,30 @@ export function EndLevelModal({
   onBuyUpgrade,
   onOpenLeaderboard,
 }: EndLevelModalProps) {
+  const { locale, t } = useLang();
   const { won } = summary;
   const stars = summary.starsEarned ?? (won ? 3 : 0);
 
   const defeatTitle =
     mode === "king"
-      ? "KALE DÜŞTÜ!"
+      ? t("KALE DÜŞTÜ!", "CASTLE FELL!")
       : mode === "cannon"
-      ? "SAVUNMA AŞILDI!"
-      : "ORDUN TÜKENDİ!";
+      ? t("SAVUNMA AŞILDI!", "DEFENSE BREACHED!")
+      : t("ORDUN TÜKENDİ!", "SQUAD WIPED OUT!");
 
   const victoryTitle =
     mode === "king"
-      ? "KALE SAVUNULDU!"
+      ? t("KALE SAVUNULDU!", "CASTLE DEFENDED!")
       : mode === "cannon"
-      ? "KIZIL KALE YIKILDI!"
-      : "BÖLÜM TAMAMLANDI!";
+      ? t("KIZIL KALE YIKILDI!", "FORTRESS CRUSHED!")
+      : t("BÖLÜM TAMAMLANDI!", "STAGE CLEARED!");
 
   const upgradeHeader =
     mode === "king"
-      ? "Kral Savunması Geliştirmeleri"
+      ? t("Kral Savunması Geliştirmeleri", "King Defense Upgrades")
       : mode === "cannon"
-      ? "Ordu Topu Geliştirmeleri"
-      : "Kapı Koşusu Geliştirmeleri";
+      ? t("Ordu Topu Geliştirmeleri", "Mob Cannon Upgrades")
+      : t("Kapı Koşusu Geliştirmeleri", "Gate Runner Upgrades");
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
@@ -80,17 +82,29 @@ export function EndLevelModal({
           <p className="mt-0.5 text-xs font-semibold text-slate-300">
             {won
               ? summary.isEndless
-                ? `Sonsuz Mod #${summary.levelNumber - 20} geçildi!`
-                : `${summary.levelNumber}. Bölüm zaferle tamamlandı!`
+                ? t(
+                    `Sonsuz Mod #${summary.levelNumber - 20} geçildi!`,
+                    `Endless Mode #${summary.levelNumber - 20} cleared!`
+                  )
+                : t(
+                    `${summary.levelNumber}. Bölüm zaferle tamamlandı!`,
+                    `Stage ${summary.levelNumber} cleared with victory!`
+                  )
               : mode === "king"
-              ? "Kulelerini ve kaleni güçlendirip tekrar savun!"
-              : "Ordunu güçlendirip tekrar saldırabilirsin."}
+              ? t(
+                  "Kulelerini ve kaleni güçlendirip tekrar savun!",
+                  "Upgrade your towers & castle and defend again!"
+                )
+              : t(
+                  "Ordunu güçlendirip tekrar saldırabilirsin.",
+                  "Upgrade your army and strike back!"
+                )}
           </p>
 
           {isNewHighScore && (
             <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-3 py-0.5 text-xs font-black text-amber-300 ring-1 ring-amber-400/50">
               <Trophy className="h-3.5 w-3.5" />
-              <span>YENİ REKOR SKOR!</span>
+              <span>{t("YENİ REKOR SKOR!", "NEW HIGH SCORE!")}</span>
             </div>
           )}
         </div>
@@ -98,28 +112,28 @@ export function EndLevelModal({
         {/* Reward Breakdown */}
         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-800/80 p-3 text-xs">
           <div className="flex flex-col">
-            <span className="text-slate-400">Kazanılan Altın</span>
+            <span className="text-slate-400">{t("Kazanılan Altın", "Gold Earned")}</span>
             <div className="mt-0.5 flex items-center gap-1 text-lg font-black text-amber-400 tabular-nums">
               <Coins className="h-4 w-4" />
-              <span>+{summary.totalCoinsEarned.toLocaleString("tr-TR")}</span>
+              <span>+{summary.totalCoinsEarned.toLocaleString(locale)}</span>
             </div>
           </div>
 
           <div className="flex flex-col items-end">
-            <span className="text-slate-400">Bölüm Skoru</span>
+            <span className="text-slate-400">{t("Bölüm Skoru", "Stage Score")}</span>
             <span className="mt-0.5 text-lg font-black text-sky-300 tabular-nums">
-              {summary.score.toLocaleString("tr-TR")}
+              {summary.score.toLocaleString(locale)}
             </span>
           </div>
 
           {won && (
             <div className="col-span-2 mt-1 flex items-center justify-between border-t border-white/10 pt-2 text-[11px]">
               <span className="text-slate-300">
-                {mode === "king" ? "Kale Bonusu:" : "Bonus Çarpanı:"}{" "}
+                {mode === "king" ? t("Kale Bonusu:", "Castle Bonus:") : t("Bonus Çarpanı:", "Bonus Mult:")}{" "}
                 <strong className="text-emerald-400">x{summary.bonusMultiplier}</strong>
               </span>
               <span className="text-slate-300">
-                Altın Çarpanı:{" "}
+                {t("Altın Çarpanı:", "Gold Mult:")}{" "}
                 <strong className="text-amber-300">x{summary.incomeMultiplier}</strong>
               </span>
             </div>
@@ -132,7 +146,7 @@ export function EndLevelModal({
             <span>{upgradeHeader}</span>
             <span className="flex items-center gap-1 text-amber-300 tabular-nums">
               <Coins className="h-3 w-3" />
-              {profile.coins.toLocaleString("tr-TR")}
+              {profile.coins.toLocaleString(locale)}
             </span>
           </div>
           <UpgradeShop
@@ -155,7 +169,7 @@ export function EndLevelModal({
                 : "bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500"
             }`}
           >
-            <span>{won ? "Sonraki Bölüm" : "Tekrar Dene"}</span>
+            <span>{won ? t("Sonraki Bölüm", "Next Stage") : t("Tekrar Dene", "Try Again")}</span>
             {won ? <ArrowRight className="h-5 w-5" /> : <RotateCcw className="h-5 w-5" />}
           </button>
 
@@ -165,7 +179,7 @@ export function EndLevelModal({
             className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/15"
           >
             <Trophy className="h-3.5 w-3.5 text-amber-400" />
-            <span>En İyiler Tablosunu Gör</span>
+            <span>{t("En İyiler Tablosunu Gör", "View Leaderboard")}</span>
           </button>
         </div>
       </div>

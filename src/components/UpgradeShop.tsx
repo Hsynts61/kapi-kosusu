@@ -11,6 +11,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
+import { getUpgradeLabel, useLang } from "@/lib/i18n";
 import {
   getCannonFireRate,
   getIncomeMultiplier,
@@ -40,28 +41,29 @@ export function UpgradeShop({
   onBuyUpgrade,
   compact = false,
 }: UpgradeShopProps) {
+  const { lang, locale, t } = useLang();
   const upgrades = getUpgradesForMode(mode);
 
   const getStatPreview = (key: UpgradeKey) => {
     switch (key) {
       case "squad":
-        return `${getStartingSquadSize(profile.upgrade_squad)} Asker`;
+        return `${getStartingSquadSize(profile.upgrade_squad)} ${t("Asker", "Troops")}`;
       case "income":
-        return `${getIncomeMultiplier(profile.upgrade_income)}x Altın`;
+        return `${getIncomeMultiplier(profile.upgrade_income)}x ${t("Altın", "Gold")}`;
       case "power":
-        return `%${Math.round(getUnitPower(profile.upgrade_power) * 100)} Güç`;
+        return `${Math.round(getUnitPower(profile.upgrade_power) * 100)}% ${t("Güç", "Power")}`;
       case "mob_rate":
-        return `${getCannonFireRate(profile.mob_upgrade_rate ?? 1)}/sn Atış`;
+        return `${getCannonFireRate(profile.mob_upgrade_rate ?? 1)}/s ${t("Atış", "Fire")}`;
       case "mob_champ":
-        return `%${Math.round(getMobChampChargeBonus(profile.mob_upgrade_champ ?? 1) * 100)} Şarj`;
+        return `${Math.round(getMobChampChargeBonus(profile.mob_upgrade_champ ?? 1) * 100)}% ${t("Şarj", "Charge")}`;
       case "mob_power":
-        return `%${Math.round(getUnitPower(profile.mob_upgrade_power ?? 1) * 100)} Hasar`;
+        return `${Math.round(getUnitPower(profile.mob_upgrade_power ?? 1) * 100)}% ${t("Hasar", "DMG")}`;
       case "king_tower":
-        return `%${Math.round(getKingTowerPower(profile.king_upgrade_tower ?? 1) * 100)} Kule`;
+        return `${Math.round(getKingTowerPower(profile.king_upgrade_tower ?? 1) * 100)}% ${t("Kule", "Tower")}`;
       case "king_castle":
-        return `+${getKingCastleBonusHp(profile.king_upgrade_castle ?? 1)} Kale`;
+        return `+${getKingCastleBonusHp(profile.king_upgrade_castle ?? 1)} ${t("Kale", "Castle")}`;
       case "king_hero":
-        return `${getKingStartingGold(profile.king_upgrade_hero ?? 1)}🪙 Başla`;
+        return `${getKingStartingGold(profile.king_upgrade_hero ?? 1)}🪙 ${t("Başla", "Start")}`;
     }
   };
 
@@ -114,13 +116,14 @@ export function UpgradeShop({
             <div className="flex w-full items-center justify-between px-0.5">
               {getIcon(def.key)}
               <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-black text-sky-200">
-                Sv.{level}
+                {t("Sv.", "Lv.")}
+                {level}
               </span>
             </div>
 
             <div className="my-1 flex flex-col items-center">
               <span className="text-[11px] font-extrabold leading-tight text-white">
-                {def.title}
+                {getUpgradeLabel(def.key, lang)}
               </span>
               <span className="mt-0.5 text-[10px] font-semibold text-emerald-300">
                 {getStatPreview(def.key)}
@@ -135,7 +138,7 @@ export function UpgradeShop({
               }`}
             >
               <Coins className="h-3 w-3 shrink-0" />
-              <span>{cost.toLocaleString("tr-TR")}</span>
+              <span>{cost.toLocaleString(locale)}</span>
             </div>
           </button>
         );
