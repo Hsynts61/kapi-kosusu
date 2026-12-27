@@ -6,6 +6,7 @@ import {
   Check,
   Coins,
   Crosshair,
+  Crown,
   Footprints,
   Pencil,
   ShieldCheck,
@@ -43,6 +44,18 @@ export function ProfileModal({
       ? Math.round((profile.total_wins / profile.games_played) * 100)
       : 0;
 
+  const totalUpgradeLevels =
+    profile.upgrade_squad +
+    profile.upgrade_income +
+    profile.upgrade_power +
+    (profile.mob_upgrade_rate ?? 1) +
+    (profile.mob_upgrade_champ ?? 1) +
+    (profile.mob_upgrade_power ?? 1) +
+    (profile.king_upgrade_tower ?? 1) +
+    (profile.king_upgrade_castle ?? 1) +
+    (profile.king_upgrade_hero ?? 1) -
+    9;
+
   const achievements = [
     {
       id: "first_win",
@@ -63,23 +76,27 @@ export function ProfileModal({
       unlocked: profile.mob_level >= 3,
     },
     {
+      id: "king_3",
+      title: "Kale Muhafızı",
+      desc: "Kral Savunması 3. Bölüm",
+      unlocked: (profile.king_level ?? 1) >= 3,
+    },
+    {
       id: "score_5k",
       title: "Yüksek Skor",
       desc: "5.000+ rekor skor",
-      unlocked: Math.max(profile.high_score, profile.mob_high_score) >= 5000,
-    },
-    {
-      id: "rich",
-      title: "Hazine Avcısı",
-      desc: "500+ altın biriktir",
-      unlocked: profile.coins >= 500,
+      unlocked:
+        Math.max(
+          profile.high_score,
+          profile.mob_high_score,
+          profile.king_high_score ?? 0
+        ) >= 5000,
     },
     {
       id: "upgrader",
       title: "Güçlü Ordu",
       desc: "Toplam 6+ yükseltme",
-      unlocked:
-        profile.upgrade_squad + profile.upgrade_income + profile.upgrade_power >= 9,
+      unlocked: totalUpgradeLevels >= 6,
     },
   ];
 
@@ -237,33 +254,48 @@ export function ProfileModal({
             <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Oyun İstatistikleri
             </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-2xl bg-slate-800/70 p-2.5">
-                <div className="flex items-center gap-1 text-[11px] font-bold text-sky-300">
-                  <Footprints className="h-3.5 w-3.5" />
-                  <span>Kapı Koşusu</span>
+            <div className="grid grid-cols-3 gap-1.5 text-xs">
+              <div className="rounded-2xl bg-slate-800/70 p-2">
+                <div className="flex items-center gap-1 text-[10px] font-bold text-sky-300">
+                  <Footprints className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Kapı Koşusu</span>
                 </div>
-                <div className="mt-1 text-sm font-black text-white">
-                  Bölüm {profile.current_level}
+                <div className="mt-1 text-xs font-black text-white">
+                  Sv.{profile.current_level}
                 </div>
-                <div className="text-[11px] text-slate-400 tabular-nums">
-                  Rekor: {profile.high_score.toLocaleString("tr-TR")}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-slate-800/70 p-2.5">
-                <div className="flex items-center gap-1 text-[11px] font-bold text-purple-300">
-                  <Crosshair className="h-3.5 w-3.5" />
-                  <span>Ordu Topu</span>
-                </div>
-                <div className="mt-1 text-sm font-black text-white">
-                  Bölüm {profile.mob_level}
-                </div>
-                <div className="text-[11px] text-slate-400 tabular-nums">
-                  Rekor: {profile.mob_high_score.toLocaleString("tr-TR")}
+                <div className="truncate text-[10px] text-slate-400 tabular-nums">
+                  {profile.high_score.toLocaleString("tr-TR")}
                 </div>
               </div>
 
+              <div className="rounded-2xl bg-slate-800/70 p-2">
+                <div className="flex items-center gap-1 text-[10px] font-bold text-rose-300">
+                  <Crosshair className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Ordu Topu</span>
+                </div>
+                <div className="mt-1 text-xs font-black text-white">
+                  Sv.{profile.mob_level}
+                </div>
+                <div className="truncate text-[10px] text-slate-400 tabular-nums">
+                  {profile.mob_high_score.toLocaleString("tr-TR")}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-800/70 p-2">
+                <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-300">
+                  <Crown className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Kral Savun</span>
+                </div>
+                <div className="mt-1 text-xs font-black text-white">
+                  Sv.{profile.king_level ?? 1}
+                </div>
+                <div className="truncate text-[10px] text-slate-400 tabular-nums">
+                  {(profile.king_high_score ?? 0).toLocaleString("tr-TR")}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-1.5 grid grid-cols-2 gap-2 text-xs">
               <div className="flex items-center justify-between rounded-2xl bg-slate-800/70 px-3 py-2">
                 <span className="text-[11px] text-slate-400">Zafer / Maç</span>
                 <span className="font-black text-emerald-400 tabular-nums">

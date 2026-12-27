@@ -263,6 +263,7 @@ export function LeaderboardModal({
                             ? `Sonsuz #${entry.current_level - 20}`
                             : `Koşu Sv.${entry.current_level}`}
                           {entry.mob_level ? ` • Top Sv.${entry.mob_level}` : ""}
+                          {entry.king_level ? ` • Kral Sv.${entry.king_level}` : ""}
                         </div>
                       </div>
                     </div>

@@ -245,6 +245,8 @@ export class King3DEngine {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private sunLight!: THREE.DirectionalLight;
+  private padRangePreview!: THREE.Mesh;
   private particles: ParticleSystem3D;
 
   private width = 390;
@@ -253,6 +255,9 @@ export class King3DEngine {
   private lastTimestamp = 0;
   private elapsedTime = 0;
   private hudEmitTimer = 0;
+  private hoofDustTimer = 0;
+  private coinPopupAccum = 0;
+  private coinPopupTimer = 0;
 
   private phase: GamePhase = "ready";
   private runGold = 50;
@@ -376,6 +381,22 @@ export class King3DEngine {
     sun.shadow.camera.top = 20;
     sun.shadow.camera.bottom = -20;
     this.scene.add(sun);
+    this.sunLight = sun;
+
+    const rangePreview = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.0, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.42,
+      })
+    );
+    rangePreview.rotation.x = -Math.PI / 2;
+    rangePreview.position.y = 0.14;
+    rangePreview.visible = false;
+    this.scene.add(rangePreview);
+    this.padRangePreview = rangePreview;
 
     const campGlow = new THREE.PointLight(0xf97316, 1.4, 10);
     campGlow.position.set(-4.6, 1.8, -4.4);
@@ -1465,6 +1486,22 @@ export class King3DEngine {
     this.scene.add(this.kingGroup);
 
     const lvl = Math.max(1, config.levelNumber);
+    const chapterIdx = Math.floor((lvl - 1) / 3) % 4;
+    const themes = [
+      { bg: 0x4ba858, sun: 0xfffbeb, intensity: 1.42 }, // Zümrüt Yayla
+      { bg: 0xc27849, sun: 0xffedd5, intensity: 1.38 }, // Altın Gün Batımı
+      { bg: 0x5f8fa8, sun: 0xe0f2fe, intensity: 1.32 }, // Buzul Hisarı
+      { bg: 0x5c3a44, sun: 0xfecaca, intensity: 1.35 }, // Kızıl Kuşatma
+    ];
+    const theme = themes[chapterIdx];
+    this.scene.background = new THREE.Color(theme.bg);
+    this.scene.fog = new THREE.Fog(theme.bg, 38, 72);
+    this.sunLight.color.setHex(theme.sun);
+    this.sunLight.intensity = theme.intensity;
+    this.padRangePreview.visible = false;
+    this.coinPopupAccum = 0;
+    this.coinPopupTimer = 0;
+
     this.phase = "ready";
     this.runGold = config.startingGold;
     this.totalGoldCollected = 0;
@@ -1661,6 +1698,12 @@ export class King3DEngine {
       this.kingHorseLegs[3].rotation.x = Math.sin(g) * 0.55;
       this.kingGroup.position.y = Math.abs(Math.sin(g)) * 0.14;
       this.kingCape.rotation.x = 0.52 + Math.sin(g) * 0.12;
+
+      this.hoofDustTimer += dt;
+      if (this.hoofDustTimer >= 0.14) {
+        this.hoofDustTimer = 0;
+        this.particles.spawnBurst(this.kingX, 0.12, this.kingZ, 0xe6d5a9, 2, 2.2);
+      }
     } else {
       this.kingGroup.position.y *= 0.85;
       this.kingCape.rotation.x = 0.34;
@@ -1676,10 +1719,14 @@ export class King3DEngine {
     this.kingGroup.rotation.y = this.kingFacing;
     this.kingRangeRing.rotation.z = this.elapsedTime * 1.4;
 
-    // 2. Step-on-Pad Build & Upgrade + Tower Firing
+    // 2. Step-on-Pad Build & Upgrade + Tower Range Preview + Tower Firing
     let padVisualDirty = false;
+    let previewPad: BuildPad | null = null;
     for (const pad of this.pads) {
       const dist = Math.hypot(this.kingX - pad.x, this.kingZ - pad.z);
+      if (dist < 2.35 && !previewPad) {
+        previewPad = pad;
+      }
       const nextCost = this.getPadNextCost(pad);
       const canAfford = pad.level < pad.maxLevel && this.runGold >= nextCost;
 
@@ -1953,10 +2000,48 @@ export class King3DEngine {
         this.runGold += c.value;
         this.totalGoldCollected += c.value;
         this.score += c.value * 4;
+        this.coinPopupAccum += c.value;
         coinCollected = true;
         soundEngine.playCoin();
         this.scene.remove(c.mesh);
         this.coins.splice(i, 1);
+      }
+    }
+
+    if (previewPad) {
+      const previewRadius =
+        previewPad.kind === "mortar"
+          ? 14.0
+          : previewPad.kind === "frost"
+          ? 11.2
+          : 10.8 + Math.max(1, previewPad.level) * 1.1;
+      this.padRangePreview.visible = true;
+      this.padRangePreview.position.set(previewPad.x, 0.14, previewPad.z);
+      this.padRangePreview.scale.setScalar(previewRadius);
+      (this.padRangePreview.material as THREE.MeshBasicMaterial).color.setHex(
+        previewPad.kind === "frost"
+          ? 0x67e8f9
+          : previewPad.kind === "mortar"
+          ? 0xfb923c
+          : 0xfacc15
+      );
+    } else {
+      this.padRangePreview.visible = false;
+    }
+
+    if (this.coinPopupAccum > 0) {
+      this.coinPopupTimer += dt;
+      if (this.coinPopupTimer >= 0.35) {
+        this.particles.spawnPopup(
+          this.kingX,
+          2.85,
+          this.kingZ,
+          `+${this.coinPopupAccum}🪙`,
+          "#fde047",
+          0.92
+        );
+        this.coinPopupAccum = 0;
+        this.coinPopupTimer = 0;
       }
     }
 
@@ -1989,6 +2074,7 @@ export class King3DEngine {
     if (!force && this.hudEmitTimer < 0.08) return;
     this.hudEmitTimer = 0;
 
+    const remainingInWave = this.enemies.length + this.waveQueue.length;
     const progress = Math.max(0, Math.min(1, this.enemiesDefeated / this.totalEnemiesInLevel));
     this.callbacks.onHudUpdate({
       phase: this.phase,
@@ -2008,7 +2094,10 @@ export class King3DEngine {
       powerBoostSeconds: 0,
       comboCount: this.pads.filter((p) => p.level > 0).length,
       ultiCharge: Math.floor(this.ultiCharge),
-      biomeName: `Dalga ${this.currentWave}/${this.totalWaves}`,
+      biomeName:
+        this.phase === "running"
+          ? `Dalga ${this.currentWave}/${this.totalWaves} • ${remainingInWave}`
+          : `Dalga ${this.currentWave}/${this.totalWaves}`,
       weaponName: `Kule Altını: ${this.runGold}`,
       hitVignette: this.hitVignetteTimer > 0,
     });

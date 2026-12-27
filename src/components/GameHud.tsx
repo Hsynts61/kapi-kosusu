@@ -47,7 +47,8 @@ export function GameHud({
     hud.phase === "clashing" ||
     hud.phase === "bonus";
 
-  const displayedCoins = isActiveRun ? profile.coins + hud.runCoins : profile.coins;
+  const displayedCoins =
+    isActiveRun && mode !== "king" ? profile.coins + hud.runCoins : profile.coins;
   const avatar = getAvatarOption(profile.avatar);
 
   return (

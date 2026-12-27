@@ -1,5 +1,5 @@
 export interface DailyQuestItem {
-  id: "win_any" | "win_cannon" | "high_score";
+  id: "win_any" | "win_cannon" | "win_king" | "high_score";
   title: string;
   desc: string;
   target: number;
@@ -72,6 +72,15 @@ function createFreshQuests(): DailyQuestItem[] {
       claimed: false,
     },
     {
+      id: "win_king",
+      title: "Kale Muhafızı",
+      desc: "Kral Savunması'nda 1 bölüm kazan",
+      target: 1,
+      progress: 0,
+      reward: 180,
+      claimed: false,
+    },
+    {
       id: "high_score",
       title: "Skor Avcısı",
       desc: "Tek maçta 2.000+ skor yap",
@@ -103,12 +112,24 @@ export function loadDailyState(): DailyState {
     }
     const parsed = JSON.parse(raw) as Partial<DailyState>;
     if (parsed.dateKey === today && Array.isArray(parsed.quests)) {
+      const quests = [...parsed.quests];
+      if (!quests.some((q) => q.id === "win_king")) {
+        quests.splice(2, 0, {
+          id: "win_king",
+          title: "Kale Muhafızı",
+          desc: "Kral Savunması'nda 1 bölüm kazan",
+          target: 1,
+          progress: 0,
+          reward: 180,
+          claimed: false,
+        });
+      }
       return {
         dateKey: today,
         streakDay: Math.max(1, Math.min(7, Number(parsed.streakDay ?? 1))),
         lastStreakClaimDate: parsed.lastStreakClaimDate ?? null,
         lastWheelSpinDate: parsed.lastWheelSpinDate ?? null,
-        quests: parsed.quests,
+        quests,
       };
     }
 

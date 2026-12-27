@@ -464,6 +464,9 @@ export function GameShell() {
         if (q.id === "win_cannon" && isCannon && summary.won) {
           return { ...q, progress: Math.min(q.target, q.progress + 1) };
         }
+        if (q.id === "win_king" && isKing && summary.won) {
+          return { ...q, progress: Math.min(q.target, q.progress + 1) };
+        }
         if (q.id === "high_score") {
           return { ...q, progress: Math.max(q.progress, Math.min(q.target, summary.score)) };
         }
