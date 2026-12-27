@@ -6,6 +6,15 @@ import {
   getWeaponTier,
   type BiomeConfig,
 } from "./biomes";
+import {
+  attachWebGLContextRecovery,
+  FixedTimestepAccumulator,
+} from "../core/fsm";
+import {
+  getEffectiveDpr,
+  loadGameSettings,
+  type GameSettings,
+} from "../core/settings";
 import { ParticleSystem3D } from "./particles3d";
 import {
   AmbientAtmosphere3D,
@@ -262,6 +271,11 @@ export class Runner3DEngine {
   private atmosphere: AmbientAtmosphere3D;
   private roadPbr: PBRSurfaceMaps;
   private sideWaters: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void }[] = [];
+  private paused = false;
+  private timestep = new FixedTimestepAccumulator();
+  private dragSensitivity = 1.0;
+  private reducedMotion = false;
+  private cleanupContextRecovery: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -370,13 +384,34 @@ export class Runner3DEngine {
     this.bindEvents();
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) this.timestep.reset();
+  }
+
+  public applySettings(settings: GameSettings): void {
+    this.dragSensitivity = settings.dragSensitivity;
+    this.reducedMotion = settings.reducedMotion;
+    this.renderer.setPixelRatio(getEffectiveDpr(settings.quality));
+    this.renderer.shadowMap.enabled = settings.quality !== "low";
+    this.dirLight.castShadow = settings.quality !== "low";
+  }
+
   public startLoop(): void {
     this.handleResize();
+    this.applySettings(loadGameSettings());
+    this.cleanupContextRecovery = attachWebGLContextRecovery(
+      this.canvas,
+      () => this.setPaused(true),
+      () => this.setPaused(false)
+    );
     this.lastTimestamp = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
+      const rawDt = Math.max(0, (now - this.lastTimestamp) / 1000);
       this.lastTimestamp = now;
-      this.update(dt);
+      if (!this.paused) {
+        this.timestep.advance(rawDt, (stepDt) => this.update(stepDt));
+      }
       this.render();
       this.rafId = window.requestAnimationFrame(tick);
     };
@@ -388,11 +423,15 @@ export class Runner3DEngine {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cleanupContextRecovery?.();
     this.unbindEvents();
     this.clearWorld();
     this.playerPool.dispose();
     this.enemyPool.dispose();
     this.particles.dispose();
+    this.atmosphere.dispose();
+    this.roadPbr.dispose();
+    for (const w of this.sideWaters) w.dispose();
     this.scene.remove(this.bulletMesh);
     this.bulletMesh.geometry.dispose();
     (this.bulletMesh.material as THREE.Material).dispose();
@@ -1497,7 +1536,7 @@ export class Runner3DEngine {
   private moveDrag(clientX: number): void {
     if (!this.pointerActive) return;
     if (this.phase !== "running" && this.phase !== "clashing" && this.phase !== "ready") return;
-    const dx = clientX - this.pointerStartX;
+    const dx = (clientX - this.pointerStartX) * this.dragSensitivity;
     const nextX = this.playerStartX + (dx / Math.max(140, this.width * 0.45)) * 4.0;
     this.targetX = Math.max(-3.35, Math.min(3.35, nextX));
     if (this.phase === "ready" && Math.abs(dx) > 4) this.startRun();
@@ -1796,9 +1835,9 @@ export class Runner3DEngine {
     this.atmosphere.update(dt, this.playerZ - 14);
     for (const w of this.sideWaters) w.update(dt);
 
-    // Layer 11: Dynamic FOV motion-blur speed feel during sprints & power boosts!
+    // Layer 11: Dynamic FOV motion-blur speed feel (disabled if reducedMotion)
     const targetFov =
-      this.phase === "running"
+      !this.reducedMotion && this.phase === "running"
         ? this.powerBoostTimer > 0
           ? 58
           : 52 + Math.min(4, (this.runSpeed - 11.2) * 0.4)

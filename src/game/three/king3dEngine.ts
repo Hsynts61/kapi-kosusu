@@ -2,6 +2,15 @@ import * as THREE from "three";
 import { soundEngine } from "@/audio/soundEngine";
 import type { GamePhase, HudSnapshot, RunSummary } from "@/game/types";
 import type { KingDoctrineId } from "@/lib/types";
+import {
+  attachWebGLContextRecovery,
+  FixedTimestepAccumulator,
+} from "../core/fsm";
+import {
+  getEffectiveDpr,
+  loadGameSettings,
+  type GameSettings,
+} from "../core/settings";
 import { ParticleSystem3D } from "./particles3d";
 import {
   AmbientAtmosphere3D,
@@ -196,6 +205,10 @@ export class King3DEngine {
   private pbrMaps: PBRSurfaceMaps[] = [];
   private reflectiveRiver!: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void };
   private volumetricBeams: THREE.Mesh[] = [];
+  private paused = false;
+  private timestep = new FixedTimestepAccumulator();
+  private dragSensitivity = 1.0;
+  private cleanupContextRecovery: (() => void) | null = null;
 
   private width = 390;
   private height = 740;
@@ -2125,8 +2138,8 @@ export class King3DEngine {
 
   private moveDrag(clientX: number, clientY: number): void {
     if (!this.dragging) return;
-    const dx = clientX - this.dragStartX;
-    const dy = clientY - this.dragStartY;
+    const dx = (clientX - this.dragStartX) * this.dragSensitivity;
+    const dy = (clientY - this.dragStartY) * this.dragSensitivity;
     const maxRadius = 46;
     const dist = Math.hypot(dx, dy);
     if (dist > 4) {
@@ -2245,16 +2258,36 @@ export class King3DEngine {
     }
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) this.timestep.reset();
+  }
+
+  public applySettings(settings: GameSettings): void {
+    this.dragSensitivity = settings.dragSensitivity;
+    this.renderer.setPixelRatio(getEffectiveDpr(settings.quality));
+    this.renderer.shadowMap.enabled = settings.quality !== "low";
+    this.sunLight.castShadow = settings.quality !== "low";
+  }
+
   private loop = (timestamp: number) => {
-    const dt = this.lastTimestamp === 0 ? 0.016 : Math.min(0.05, (timestamp - this.lastTimestamp) / 1000);
+    const rawDt = this.lastTimestamp === 0 ? 1 / 60 : Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
-    this.update(dt);
+    if (!this.paused) {
+      this.timestep.advance(rawDt, (stepDt) => this.update(stepDt));
+    }
     this.renderer.render(this.scene, this.camera);
     this.rafId = window.requestAnimationFrame(this.loop);
   };
 
   public startLoop(): void {
     if (this.rafId !== null) return;
+    this.applySettings(loadGameSettings());
+    this.cleanupContextRecovery = attachWebGLContextRecovery(
+      this.canvas,
+      () => this.setPaused(true),
+      () => this.setPaused(false)
+    );
     this.lastTimestamp = 0;
     this.rafId = window.requestAnimationFrame(this.loop);
   }
@@ -2264,6 +2297,7 @@ export class King3DEngine {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cleanupContextRecovery?.();
     this.unbindEvents();
     this.clearDynamicEntities();
     this.particles.dispose();

@@ -2,6 +2,15 @@ import * as THREE from "three";
 import { soundEngine } from "@/audio/soundEngine";
 import type { MobControlConfig } from "../mobControl/mobEngine";
 import type { GamePhase, HudSnapshot, RunSummary } from "../types";
+import {
+  attachWebGLContextRecovery,
+  FixedTimestepAccumulator,
+} from "../core/fsm";
+import {
+  getEffectiveDpr,
+  loadGameSettings,
+  type GameSettings,
+} from "../core/settings";
 import { ParticleSystem3D } from "./particles3d";
 import {
   AmbientAtmosphere3D,
@@ -134,6 +143,10 @@ export class Mob3DEngine {
   private pbrMaps: PBRSurfaceMaps[] = [];
   private atmosphere!: AmbientAtmosphere3D;
   private oasisRivers: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void }[] = [];
+  private paused = false;
+  private timestep = new FixedTimestepAccumulator();
+  private dragSensitivity = 1.0;
+  private cleanupContextRecovery: (() => void) | null = null;
 
   // Input
   private pointerActive = false;
@@ -521,13 +534,32 @@ export class Mob3DEngine {
     }
   }
 
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) this.timestep.reset();
+  }
+
+  public applySettings(settings: GameSettings): void {
+    this.dragSensitivity = settings.dragSensitivity;
+    this.renderer.setPixelRatio(getEffectiveDpr(settings.quality));
+    this.renderer.shadowMap.enabled = settings.quality !== "low";
+  }
+
   public startLoop(): void {
     this.handleResize();
+    this.applySettings(loadGameSettings());
+    this.cleanupContextRecovery = attachWebGLContextRecovery(
+      this.canvas,
+      () => this.setPaused(true),
+      () => this.setPaused(false)
+    );
     this.lastTimestamp = performance.now();
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
+      const rawDt = Math.max(0, (now - this.lastTimestamp) / 1000);
       this.lastTimestamp = now;
-      this.update(dt);
+      if (!this.paused) {
+        this.timestep.advance(rawDt, (stepDt) => this.update(stepDt));
+      }
       this.render();
       this.rafId = window.requestAnimationFrame(tick);
     };
@@ -539,11 +571,15 @@ export class Mob3DEngine {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cleanupContextRecovery?.();
     this.unbindEvents();
     this.bluePool.dispose();
     this.redPool.dispose();
     this.yellowChampPool.dispose();
     this.particles.dispose();
+    this.atmosphere.dispose();
+    for (const m of this.pbrMaps) m.dispose();
+    for (const r of this.oasisRivers) r.dispose();
     this.renderer.dispose();
   }
 
@@ -737,7 +773,9 @@ export class Mob3DEngine {
     if (!this.pointerActive) return;
     if (this.phase !== "running" && this.phase !== "ready") return;
     const dx = clientX - this.pointerStartX;
-    const nextX = this.cannonStartX + (dx / Math.max(180, this.width * 0.72)) * 8.2;
+    const nextX =
+      this.cannonStartX +
+      (dx / Math.max(180, this.width * 0.72)) * 8.2 * this.dragSensitivity;
     this.targetCannonX = Math.max(-3.6, Math.min(3.6, nextX));
     if (this.phase === "ready" && Math.abs(dx) > 4) this.startRun();
   }

@@ -430,3 +430,37 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  const ip = getClientIp(request);
+  const rl = checkRateLimit(`player-del:${ip}`, 10, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Çok fazla istek gönderildi." },
+      { status: 429, headers: { ...NO_STORE_HEADERS, "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
+  const playerId = request.nextUrl.searchParams.get("player_id")?.trim();
+  if (!playerId || !isValidPlayerId(playerId)) {
+    return NextResponse.json(
+      { error: "Geçerli bir player_id gereklidir." },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
+
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ ok: true, deleted: true, storage: "local" }, { headers: NO_STORE_HEADERS });
+  }
+
+  try {
+    const sql = await ensurePlayersTable();
+    if (sql) {
+      await sql`DELETE FROM players WHERE player_id = ${playerId}`;
+    }
+    return NextResponse.json({ ok: true, deleted: true, storage: "neon" }, { headers: NO_STORE_HEADERS });
+  } catch (error) {
+    console.error("[DELETE /api/player] Silme hatası:", error);
+    return NextResponse.json({ ok: true, deleted: false, storage: "local" }, { headers: NO_STORE_HEADERS });
+  }
+}

@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowRight, Coins, RotateCcw, Sparkles, Star, Trophy } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Check, Coins, RotateCcw, Share2, Sparkles, Star, Trophy } from "lucide-react";
 import type { RunSummary } from "@/game/types";
 import { useLang } from "@/lib/i18n";
 import type { GameMode, PlayerProfile, UpgradeKey } from "@/lib/types";
@@ -26,8 +27,35 @@ export function EndLevelModal({
   onOpenLeaderboard,
 }: EndLevelModalProps) {
   const { locale, t } = useLang();
+  const [shared, setShared] = useState(false);
   const { won } = summary;
   const stars = summary.starsEarned ?? (won ? 3 : 0);
+
+  const handleShareScore = async () => {
+    const modeLabel =
+      mode === "king"
+        ? t("Kral Savunması 3D", "King Defense 3D")
+        : mode === "cannon"
+        ? t("Ordu Topu 3D", "Mob Cannon 3D")
+        : t("Kapı Koşusu 3D", "Gate Runner 3D");
+    const text = t(
+      `${modeLabel} Bölüm ${summary.levelNumber}'de ${summary.score.toLocaleString("tr-TR")} skor yaptım! Beni geçebilir misin?`,
+      `I scored ${summary.score.toLocaleString("en-US")} on Stage ${summary.levelNumber} in ${modeLabel}! Can you beat me?`
+    );
+    const url = "https://kapi-kosusu.vercel.app";
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({ title: "Kapı Koşusu 3D", text, url });
+        setShared(true);
+      } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        setShared(true);
+      }
+      window.setTimeout(() => setShared(false), 2200);
+    } catch {
+      // user cancelled share sheet
+    }
+  };
 
   const defeatTitle =
     mode === "king"
@@ -173,14 +201,33 @@ export function EndLevelModal({
             {won ? <ArrowRight className="h-5 w-5" /> : <RotateCcw className="h-5 w-5" />}
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenLeaderboard}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/15"
-          >
-            <Trophy className="h-3.5 w-3.5 text-amber-400" />
-            <span>{t("En İyiler Tablosunu Gör", "View Leaderboard")}</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onOpenLeaderboard}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-white/10 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/15"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-400" />
+              <span>{t("En İyiler", "Leaderboard")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShareScore()}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-500/20 py-2 text-xs font-bold text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30"
+            >
+              {shared ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{t("Paylaşıldı!", "Copied!")}</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3.5 w-3.5 text-sky-300" />
+                  <span>{t("Skoru Paylaş", "Share Score")}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

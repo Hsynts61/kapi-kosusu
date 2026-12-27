@@ -1,13 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Flame } from "lucide-react";
 import { soundEngine } from "@/audio/soundEngine";
+import { recordDdaRun } from "@/game/core/balance";
+import {
+  DEFAULT_GAME_SETTINGS,
+  loadGameSettings,
+  saveGameSettings,
+  triggerHaptic,
+  type GameSettings,
+} from "@/game/core/settings";
 import type { MobControlConfig } from "@/game/mobControl/mobEngine";
 import { King3DEngine, type KingDefenseConfig } from "@/game/three/king3dEngine";
 import { Mob3DEngine } from "@/game/three/mob3dEngine";
 import { Runner3DEngine } from "@/game/three/runner3dEngine";
 import type { HudSnapshot, PlayerConfig, RunSummary } from "@/game/types";
+import { analytics } from "@/lib/analytics";
+import { useLang } from "@/lib/i18n";
+import { verifySignedSave, wrapSignedSave } from "@/lib/integrity";
 import {
   countUnclaimedDailyRewards,
   loadDailyState,
@@ -16,7 +28,6 @@ import {
   type DailyQuestItem,
   type DailyState,
 } from "@/lib/quests";
-import { useLang } from "@/lib/i18n";
 import {
   CHAPTER_DEFINITIONS,
   createDefaultProfile,
@@ -55,14 +66,16 @@ import {
   type SkinId,
   type UpgradeKey,
 } from "@/lib/types";
-import { ArsenalModal } from "./ArsenalModal";
-import { CampaignMapModal } from "./CampaignMapModal";
-import { EndLevelModal } from "./EndLevelModal";
 import { GameHud } from "./GameHud";
-import { LeaderboardModal } from "./LeaderboardModal";
-import { ProfileModal } from "./ProfileModal";
-import { QuestsModal } from "./QuestsModal";
 import { StartOverlay } from "./StartOverlay";
+
+// Code-split modals so initial game boot stays fast (<2s)
+const ArsenalModal = dynamic(() => import("./ArsenalModal").then((m) => m.ArsenalModal), { ssr: false });
+const CampaignMapModal = dynamic(() => import("./CampaignMapModal").then((m) => m.CampaignMapModal), { ssr: false });
+const EndLevelModal = dynamic(() => import("./EndLevelModal").then((m) => m.EndLevelModal), { ssr: false });
+const LeaderboardModal = dynamic(() => import("./LeaderboardModal").then((m) => m.LeaderboardModal), { ssr: false });
+const ProfileModal = dynamic(() => import("./ProfileModal").then((m) => m.ProfileModal), { ssr: false });
+const QuestsModal = dynamic(() => import("./QuestsModal").then((m) => m.QuestsModal), { ssr: false });
 
 const STORAGE_PROFILE_KEY = "kapi_kosusu_profile_v1";
 
@@ -80,7 +93,8 @@ function loadLocalProfile(): PlayerProfile {
   try {
     const raw = window.localStorage.getItem(STORAGE_PROFILE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
+      const parsedRaw = JSON.parse(raw) as unknown;
+      const { profile: parsed } = verifySignedSave(parsedRaw);
       if (parsed && typeof parsed.player_id === "string" && parsed.player_id.length >= 6) {
         return {
           ...createDefaultProfile(parsed.player_id),
@@ -104,7 +118,7 @@ function loadLocalProfile(): PlayerProfile {
   }
   const fresh = createDefaultProfile(getOrCreatePlayerId());
   try {
-    window.localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(fresh));
+    window.localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(wrapSignedSave(fresh)));
   } catch {
     // ignore
   }
@@ -114,7 +128,7 @@ function loadLocalProfile(): PlayerProfile {
 function saveLocalProfile(profile: PlayerProfile): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
+    window.localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(wrapSignedSave(profile)));
   } catch {
     // ignore
   }
@@ -258,6 +272,55 @@ export function GameShell() {
   const [mapOpen, setMapOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [musicMuted, setMusicMuted] = useState(false);
+  const [gameSettings, setGameSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS);
+
+  useEffect(() => {
+    const loaded = loadGameSettings();
+    queueMicrotask(() => setGameSettings(loaded));
+
+    const onVisChange = () => {
+      const hidden = document.visibilityState === "hidden";
+      runnerEngineRef.current?.setPaused(hidden);
+      cannonEngineRef.current?.setPaused(hidden);
+      kingEngineRef.current?.setPaused(hidden);
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => document.removeEventListener("visibilitychange", onVisChange);
+  }, []);
+
+  const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
+    setGameSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveGameSettings(next);
+      if (patch.analyticsConsent === false) {
+        analytics.clearAll();
+      }
+      runnerEngineRef.current?.applySettings(next);
+      cannonEngineRef.current?.applySettings(next);
+      kingEngineRef.current?.applySettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteAccount = useCallback(async () => {
+    const pid = profileRef.current.player_id;
+    try {
+      await fetch(`/api/player?player_id=${encodeURIComponent(pid)}`, {
+        method: "DELETE",
+      });
+    } catch {
+      // ignore offline error
+    }
+    try {
+      window.localStorage.removeItem(STORAGE_PROFILE_KEY);
+      window.localStorage.removeItem("kapi_kosusu_daily_v1");
+      window.localStorage.removeItem("kapi_kosusu_dda_history_v1");
+      analytics.clearAll();
+    } catch {
+      // ignore
+    }
+    window.location.reload();
+  }, []);
 
   const syncProfileToServer = useCallback(async (nextProfile: PlayerProfile) => {
     try {
@@ -419,6 +482,13 @@ export function GameShell() {
         : cur.high_score;
       setIsNewHighScore(summary.score > prevBest);
       setRunSummary(summary);
+      recordDdaRun(summary.won, summary.starsEarned ?? 0);
+      triggerHaptic(summary.won ? [25, 40, 60] : [80]);
+      analytics.track(summary.won ? "level_complete" : "level_fail", {
+        mode: modeRef.current,
+        level: summary.levelNumber,
+        score: summary.score,
+      });
 
       const nextStars = { ...cur.level_stars };
       if (isRunner && summary.won) {
@@ -1073,15 +1143,18 @@ export function GameShell() {
           />
         )}
 
-        {/* User Profile Modal */}
+        {/* User Profile & Settings Modal */}
         {profileOpen && (
           <ProfileModal
             profile={profile}
+            settings={gameSettings}
             onClose={() => {
               soundEngine.playClick();
               setProfileOpen(false);
             }}
             onUpdateProfile={handleUpdateProfile}
+            onUpdateSettings={handleUpdateSettings}
+            onDeleteAccount={handleDeleteAccount}
           />
         )}
 

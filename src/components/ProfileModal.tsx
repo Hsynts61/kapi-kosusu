@@ -7,15 +7,20 @@ import {
   Coins,
   Crosshair,
   Crown,
+  Download,
   Footprints,
   Globe,
   Pencil,
   ShieldCheck,
+  Sliders,
   Star,
+  Trash2,
   Trophy,
   X,
 } from "lucide-react";
+import type { GameSettings, GraphicsQuality } from "@/game/core/settings";
 import { getAvatarLabel, getRankTitle, useLang } from "@/lib/i18n";
+import { downloadProfileJson } from "@/lib/integrity";
 import {
   AVATAR_OPTIONS,
   getAvatarOption,
@@ -26,19 +31,26 @@ import {
 
 interface ProfileModalProps {
   profile: PlayerProfile;
+  settings: GameSettings;
   onClose: () => void;
   onUpdateProfile: (patch: { username?: string; avatar?: AvatarId }) => Promise<void>;
+  onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onDeleteAccount: () => Promise<void>;
 }
 
 export function ProfileModal({
   profile,
+  settings,
   onClose,
   onUpdateProfile,
+  onUpdateSettings,
+  onDeleteAccount,
 }: ProfileModalProps) {
   const { lang, locale, setLang, t } = useLang();
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile.username);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const currentAvatar = getAvatarOption(profile.avatar);
   const rank = getCommanderRank(profile);
@@ -399,6 +411,134 @@ export function ProfileModal({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Graphics, Ergonomics & KVKK/GDPR Privacy Settings */}
+          <div className="space-y-2.5 rounded-2xl bg-slate-800/75 p-3 ring-1 ring-white/10">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+              <Sliders className="h-3.5 w-3.5 text-sky-400" />
+              <span>{t("Grafik, Kontrol & Gizlilik", "Graphics, Controls & Privacy")}</span>
+            </div>
+
+            {/* Graphics Quality Preset */}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-300">
+                {t("Grafik Kalitesi", "Graphics Quality")}
+              </span>
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-950/80 p-1">
+                {(["low", "medium", "high"] as GraphicsQuality[]).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => onUpdateSettings({ quality: q })}
+                    className={`rounded-lg px-2 py-1 text-[10px] font-black transition ${
+                      settings.quality === q
+                        ? "bg-sky-500 text-white"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {q === "low"
+                      ? t("Düşük", "Low")
+                      : q === "medium"
+                      ? t("Orta", "Med")
+                      : t("Yüksek", "High")}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Drag Sensitivity */}
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-300">
+                {t("Hassasiyet", "Sensitivity")} ({settings.dragSensitivity.toFixed(1)}x)
+              </span>
+              <input
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.1}
+                value={settings.dragSensitivity}
+                onChange={(e) =>
+                  onUpdateSettings({ dragSensitivity: Number(e.target.value) })
+                }
+                className="w-28 accent-sky-400"
+              />
+            </div>
+
+            {/* Toggles: Haptics, Reduced Motion, Analytics Consent */}
+            <div className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ haptics: !settings.haptics })}
+                className={`rounded-xl py-1.5 transition ${
+                  settings.haptics
+                    ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/60"
+                    : "bg-slate-900/70 text-slate-400"
+                }`}
+              >
+                {t("Titreşim", "Haptics")}: {settings.haptics ? t("Açık", "On") : t("Kapalı", "Off")}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ reducedMotion: !settings.reducedMotion })
+                }
+                className={`rounded-xl py-1.5 transition ${
+                  settings.reducedMotion
+                    ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/60"
+                    : "bg-slate-900/70 text-slate-400"
+                }`}
+              >
+                {t("Az Hareket", "Low Motion")}:{" "}
+                {settings.reducedMotion ? t("Açık", "On") : t("Kapalı", "Off")}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ analyticsConsent: !settings.analyticsConsent })
+                }
+                className={`rounded-xl py-1.5 transition ${
+                  settings.analyticsConsent
+                    ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60"
+                    : "bg-slate-900/70 text-slate-400"
+                }`}
+              >
+                {t("Analitik", "Analytics")}:{" "}
+                {settings.analyticsConsent ? t("Açık", "On") : t("Kapalı", "Off")}
+              </button>
+            </div>
+
+            {/* KVKK / GDPR Data Export & Account Deletion */}
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => downloadProfileJson(profile)}
+                className="flex items-center justify-center gap-1 rounded-xl bg-white/10 py-1.5 text-[11px] font-bold text-sky-200 transition hover:bg-white/15"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{t("Veriyi İndir (JSON)", "Export Data")}</span>
+              </button>
+
+              {confirmDelete ? (
+                <button
+                  type="button"
+                  onClick={() => void onDeleteAccount()}
+                  className="flex items-center justify-center gap-1 rounded-xl bg-rose-600 py-1.5 text-[11px] font-black text-white transition hover:bg-rose-500"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t("Emin misin? Sil", "Confirm Delete")}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex items-center justify-center gap-1 rounded-xl bg-rose-500/15 py-1.5 text-[11px] font-bold text-rose-300 ring-1 ring-rose-400/30 transition hover:bg-rose-500/25"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t("Hesabı Sil", "Delete Account")}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
