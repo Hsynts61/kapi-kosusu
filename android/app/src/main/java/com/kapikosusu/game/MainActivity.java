@@ -362,6 +362,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (webView != null) {
             webView.onResume();
+            webView.resumeTimers();
         }
         applyImmersiveMode();
     }
@@ -370,6 +371,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         if (webView != null) {
             webView.onPause();
+            webView.pauseTimers();
         }
         super.onPause();
     }

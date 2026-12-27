@@ -11,6 +11,7 @@ class SoundEngine {
   private musicGain: GainNode | null = null;
   private muted = false;
   private musicMuted = false;
+  private appHidden = false;
   private musicTimer: number | null = null;
   private musicStep = 0;
   private unlocked = false;
@@ -45,12 +46,77 @@ class SoundEngine {
     }
   }
 
+  public suspendAll(): void {
+    this.appHidden = true;
+    this.stopMusic();
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        if (this.masterGain) {
+          this.masterGain.gain.cancelScheduledValues(now);
+          this.masterGain.gain.setValueAtTime(0, now);
+        }
+        if (this.musicGain) {
+          this.musicGain.gain.cancelScheduledValues(now);
+          this.musicGain.gain.setValueAtTime(0, now);
+        }
+      } catch {
+        // ignore
+      }
+      if ((this.ctx.state as AudioContextStateEx) === "running") {
+        this.ctx.suspend().catch(() => {});
+      }
+    }
+  }
+
+  public resumeIfVisible(): void {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
+    this.appHidden = false;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        if (this.masterGain) {
+          this.masterGain.gain.cancelScheduledValues(now);
+          this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.65, now);
+        }
+        if (this.musicGain) {
+          this.musicGain.gain.cancelScheduledValues(now);
+          this.musicGain.gain.setValueAtTime(this.musicMuted ? 0 : 0.16, now);
+        }
+      } catch {
+        // ignore
+      }
+      const state = this.ctx.state as AudioContextStateEx;
+      if (state === "suspended" || state === "interrupted") {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+    if (!this.musicMuted && this.unlocked) {
+      this.startMusic();
+    }
+  }
+
   private attachGlobalUnlockListeners(): void {
     if (this.listenersAttached || typeof window === "undefined") return;
     this.listenersAttached = true;
 
     const handleGesture = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      this.appHidden = false;
       this.unlock();
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        if (this.masterGain) {
+          this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.65, now);
+        }
+        if (this.musicGain) {
+          this.musicGain.gain.setValueAtTime(this.musicMuted ? 0 : 0.16, now);
+        }
+      }
       if (!this.musicMuted) {
         this.startMusic();
       }
@@ -74,19 +140,18 @@ class SoundEngine {
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
-        this.stopMusic();
+        this.suspendAll();
       } else if (document.visibilityState === "visible") {
-        if (this.ctx) {
-          const state = this.ctx.state as AudioContextStateEx;
-          if (state === "suspended" || state === "interrupted") {
-            this.ctx.resume().catch(() => {});
-          }
-        }
-        if (!this.musicMuted && this.unlocked) {
-          this.startMusic();
-        }
+        this.resumeIfVisible();
       }
     });
+
+    window.addEventListener("pagehide", () => this.suspendAll());
+    window.addEventListener("beforeunload", () => this.suspendAll());
+    window.addEventListener("blur", () => this.suspendAll());
+    window.addEventListener("focus", () => this.resumeIfVisible());
+    window.addEventListener("pageshow", () => this.resumeIfVisible());
+    document.addEventListener("freeze", () => this.suspendAll());
   }
 
   private createContextIfNeeded(): AudioContext | null {
@@ -109,10 +174,16 @@ class SoundEngine {
       compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
 
       const master = this.ctx.createGain();
-      master.gain.setValueAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime);
+      master.gain.setValueAtTime(
+        this.muted || this.appHidden ? 0 : 0.65,
+        this.ctx.currentTime
+      );
 
       const music = this.ctx.createGain();
-      music.gain.setValueAtTime(this.musicMuted ? 0 : 0.16, this.ctx.currentTime);
+      music.gain.setValueAtTime(
+        this.musicMuted || this.appHidden ? 0 : 0.16,
+        this.ctx.currentTime
+      );
 
       master.connect(compressor);
       music.connect(compressor);
@@ -124,6 +195,7 @@ class SoundEngine {
   }
 
   public unlock(): void {
+    if (this.appHidden) return;
     const ctx = this.createContextIfNeeded();
     if (!ctx) return;
 
@@ -149,7 +221,15 @@ class SoundEngine {
   }
 
   public startMusic(): void {
-    if (typeof window === "undefined" || this.musicMuted || this.musicTimer !== null) return;
+    if (
+      typeof window === "undefined" ||
+      this.musicMuted ||
+      this.appHidden ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+      this.musicTimer !== null
+    ) {
+      return;
+    }
     const ctx = this.createContextIfNeeded();
     if (!ctx || !this.musicGain) return;
 
@@ -158,7 +238,15 @@ class SoundEngine {
     const leadNotes = [440, 523.25, 659.25, 587.33, 523.25, 440, 392.0, 493.88];
 
     this.musicTimer = window.setInterval(() => {
-      if (this.musicMuted || !this.ctx || !this.musicGain) return;
+      if (
+        this.musicMuted ||
+        this.appHidden ||
+        (typeof document !== "undefined" && document.visibilityState === "hidden") ||
+        !this.ctx ||
+        !this.musicGain
+      ) {
+        return;
+      }
       if ((this.ctx.state as AudioContextStateEx) !== "running") return;
 
       const now = this.ctx.currentTime;
@@ -209,7 +297,7 @@ class SoundEngine {
     this.musicMuted = !this.musicMuted;
     if (this.musicGain && this.ctx) {
       this.musicGain.gain.setValueAtTime(
-        this.musicMuted ? 0 : 0.16,
+        this.musicMuted || this.appHidden ? 0 : 0.16,
         this.ctx.currentTime
       );
     }
@@ -229,7 +317,13 @@ class SoundEngine {
   }
 
   private getOutput(): { ctx: AudioContext; out: AudioNode } | null {
-    if (this.muted) return null;
+    if (
+      this.muted ||
+      this.appHidden ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    ) {
+      return null;
+    }
     const ctx = this.createContextIfNeeded();
     if (!ctx || !this.masterGain) return null;
 
