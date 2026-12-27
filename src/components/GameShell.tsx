@@ -881,6 +881,37 @@ export function GameShell() {
           className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"
         />
 
+        {/* Layer 12: Cinematic Color Grading & Filmic Vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 shadow-[inset_0_0_88px_rgba(2,6,23,0.42)]"
+          style={{
+            background:
+              mode === "king"
+                ? "radial-gradient(circle at 50% 45%, transparent 56%, rgba(16, 42, 24, 0.24) 100%)"
+                : mode === "cannon"
+                ? "radial-gradient(circle at 50% 45%, transparent 56%, rgba(69, 26, 3, 0.24) 100%)"
+                : "radial-gradient(circle at 50% 45%, transparent 56%, rgba(15, 23, 42, 0.28) 100%)",
+          }}
+        />
+
+        {/* Layer 11: Dynamic Motion-Blur Speed-Lines during Sprints & Fever */}
+        {hud.phase === "running" && (mode === "runner" || showFeverVignette) && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-300"
+            style={{
+              opacity: showFeverVignette ? 0.34 : 0.14,
+              background:
+                "repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.22) 0deg 1.5deg, transparent 1.5deg 15deg)",
+              WebkitMaskImage:
+                "radial-gradient(circle at 50% 50%, transparent 52%, black 96%)",
+              maskImage:
+                "radial-gradient(circle at 50% 50%, transparent 52%, black 96%)",
+            }}
+          />
+        )}
+
         {/* AAA Screen-Edge Hit & Fever Vignette Feedback */}
         {hud.hitVignette && (
           <div

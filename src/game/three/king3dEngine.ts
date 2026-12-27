@@ -3,6 +3,17 @@ import { soundEngine } from "@/audio/soundEngine";
 import type { GamePhase, HudSnapshot, RunSummary } from "@/game/types";
 import type { KingDoctrineId } from "@/lib/types";
 import { ParticleSystem3D } from "./particles3d";
+import {
+  AmbientAtmosphere3D,
+  applyProceduralHDRI,
+  createContactShadow,
+  createProceduralPBRSurface,
+  createReflectiveWater,
+  createSSSMaterial,
+  createVolumetricBeam,
+  type PBRSurfaceMaps,
+  type SkyPreset,
+} from "./pbrPipeline";
 import { drawBadgeCanvas } from "./textures";
 
 export interface KingDefenseConfig {
@@ -101,73 +112,6 @@ const LANE_X = 4.65;
 const LANE_START_Z = -16.8;
 const CASTLE_Z = 10.6;
 
-function createMeadowTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
-
-  ctx.fillStyle = "#48a64d";
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Soft sunlit grass patches
-  for (let i = 0; i < 420; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const r = 8 + Math.random() * 26;
-    ctx.fillStyle =
-      i % 3 === 0
-        ? "rgba(134, 239, 172, 0.14)"
-        : i % 3 === 1
-        ? "rgba(22, 101, 52, 0.13)"
-        : "rgba(74, 222, 128, 0.12)";
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Tiny wildflower accents
-  for (let i = 0; i < 65; i++) {
-    ctx.fillStyle = i % 2 === 0 ? "rgba(254, 240, 138, 0.55)" : "rgba(255, 255, 255, 0.45)";
-    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 6);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createSiegeRoadTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
-
-  ctx.fillStyle = "#d8c394";
-  ctx.fillRect(0, 0, 256, 512);
-
-  // Worn cart-wheel ruts
-  ctx.fillStyle = "rgba(146, 114, 68, 0.25)";
-  ctx.fillRect(58, 0, 28, 512);
-  ctx.fillRect(170, 0, 28, 512);
-
-  // Cobblestone speckles
-  for (let i = 0; i < 360; i++) {
-    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.14)" : "rgba(120,85,45,0.16)";
-    ctx.fillRect(Math.random() * 256, Math.random() * 512, 6 + Math.random() * 8, 5 + Math.random() * 7);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 5);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function drawDashedPadCanvas(
   canvas: HTMLCanvasElement,
   costText: string,
@@ -248,6 +192,10 @@ export class King3DEngine {
   private sunLight!: THREE.DirectionalLight;
   private padRangePreview!: THREE.Mesh;
   private particles: ParticleSystem3D;
+  private atmosphere!: AmbientAtmosphere3D;
+  private pbrMaps: PBRSurfaceMaps[] = [];
+  private reflectiveRiver!: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void };
+  private volumetricBeams: THREE.Mesh[] = [];
 
   private width = 390;
   private height = 740;
@@ -374,6 +322,8 @@ export class King3DEngine {
     sun.castShadow = true;
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.04;
     sun.shadow.camera.near = 4;
     sun.shadow.camera.far = 68;
     sun.shadow.camera.left = -16;
@@ -382,6 +332,9 @@ export class King3DEngine {
     sun.shadow.camera.bottom = -20;
     this.scene.add(sun);
     this.sunLight = sun;
+
+    applyProceduralHDRI(this.renderer, this.scene, "emerald_day");
+    this.atmosphere = new AmbientAtmosphere3D(this.scene, 85, 22, 32, 13, 0xfef3c7);
 
     const rangePreview = new THREE.Mesh(
       new THREE.RingGeometry(0.95, 1.0, 48),
@@ -414,9 +367,17 @@ export class King3DEngine {
   }
 
   private buildEnvironment(): void {
-    // 1. Textured Lush Green Highland Plateau
-    const meadowTex = createMeadowTexture();
-    const grassMat = new THREE.MeshStandardMaterial({ map: meadowTex, roughness: 0.9 });
+    // 1-3. Procedural Noise + Sobel Normal Map + Roughness Map Meadow Plateau
+    const meadowPbr = createProceduralPBRSurface("meadow", 4, 8);
+    this.pbrMaps.push(meadowPbr);
+    const grassMat = new THREE.MeshStandardMaterial({
+      map: meadowPbr.map,
+      normalMap: meadowPbr.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: meadowPbr.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
     const plateau = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 34), grassMat);
     plateau.position.set(-5.8, -1.1, 0);
     plateau.receiveShadow = true;
@@ -452,7 +413,6 @@ export class King3DEngine {
     cliffLip.position.set(2.12, 0.22, 0);
     this.scene.add(cliffLip);
 
-    // Battlement merlons along the cliff parapet
     for (let z = -11; z <= 9; z += 2.2) {
       const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.95), stoneTrimMat);
       merlon.position.set(2.38, 0.52, z);
@@ -460,24 +420,43 @@ export class King3DEngine {
       this.scene.add(merlon);
     }
 
-    // 4. Textured Lower Siege Road (where Red Balloons & Raiders advance)
-    const roadTex = createSiegeRoadTexture();
+    // 4. Textured Lower Siege Road with Normal + Roughness Cart Tracks
+    const roadPbr = createProceduralPBRSurface("cobble", 1.5, 7);
+    this.pbrMaps.push(roadPbr);
     const laneFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(6.8, 36),
-      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92 })
+      new THREE.MeshStandardMaterial({
+        map: roadPbr.map,
+        normalMap: roadPbr.normalMap,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughnessMap: roadPbr.roughnessMap,
+        roughness: 0.88,
+      })
     );
     laneFloor.rotation.x = -Math.PI / 2;
     laneFloor.position.set(5.4, -1.65, 0);
     laneFloor.receiveShadow = true;
     this.scene.add(laneFloor);
 
-    // Outer right canyon grass bank
-    const rightBank = new THREE.Mesh(
-      new THREE.BoxGeometry(8, 2.5, 36),
-      new THREE.MeshStandardMaterial({ color: 0x3a8640, roughness: 0.92 })
-    );
-    rightBank.position.set(11.8, -0.88, 0);
-    this.scene.add(rightBank);
+    // Layer 7: Mirror-Reflective Royal Moat River flanking the canyon!
+    this.reflectiveRiver = createReflectiveWater(5.8, 38, 0x38bdf8);
+    this.reflectiveRiver.mesh.position.set(11.3, -1.52, 0);
+    this.scene.add(this.reflectiveRiver.mesh);
+
+    // Layer 10: Volumetric Sunbeams / God-Rays streaming across plateau & castle
+    const beamCoords: [number, number, number][] = [
+      [-2.5, 7.5, -4.5],
+      [1.8, 8.0, 2.5],
+      [4.5, 7.2, 8.8],
+    ];
+    for (const [bx, by, bz] of beamCoords) {
+      const beam = createVolumetricBeam(0xfef3c7, 0.7, 3.2, 16, 0.13);
+      beam.position.set(bx, by, bz);
+      beam.rotation.z = -0.32;
+      beam.rotation.x = 0.14;
+      this.scene.add(beam);
+      this.volumetricBeams.push(beam);
+    }
 
     // 5. Medieval Royal Command Tent & Camp on Left Plateau
     const tentGroup = new THREE.Group();
@@ -539,6 +518,9 @@ export class King3DEngine {
       cone2.position.y = 2.4;
       cone2.castShadow = true;
       tree.add(cone2);
+      const ao = createContactShadow(1.15, 0.72);
+      ao.position.y = 0.04;
+      tree.add(ao);
       tree.position.set(tx, 0, tz);
       tree.scale.setScalar(sc);
       this.scene.add(tree);
@@ -1147,7 +1129,9 @@ export class King3DEngine {
 
       const sphere = new THREE.Mesh(
         new THREE.SphereGeometry(0.96 * scale, 18, 14),
-        new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.42, metalness: kind === "armored" ? 0.5 : 0.1 })
+        kind === "armored"
+          ? new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.35, metalness: 0.65 })
+          : createSSSMaterial(bodyColor, kind === "boss" ? 0xf97316 : 0xfb7185, 0.32)
       );
       sphere.position.y = 1.5 * scale;
       sphere.castShadow = true;
@@ -1487,17 +1471,26 @@ export class King3DEngine {
 
     const lvl = Math.max(1, config.levelNumber);
     const chapterIdx = Math.floor((lvl - 1) / 3) % 4;
-    const themes = [
-      { bg: 0x4ba858, sun: 0xfffbeb, intensity: 1.42 }, // Zümrüt Yayla
-      { bg: 0xc27849, sun: 0xffedd5, intensity: 1.38 }, // Altın Gün Batımı
-      { bg: 0x5f8fa8, sun: 0xe0f2fe, intensity: 1.32 }, // Buzul Hisarı
-      { bg: 0x5c3a44, sun: 0xfecaca, intensity: 1.35 }, // Kızıl Kuşatma
+    const themes: {
+      bg: number;
+      sun: number;
+      intensity: number;
+      sky: SkyPreset;
+      particleColor: number;
+      riseUp: boolean;
+    }[] = [
+      { bg: 0x4ba858, sun: 0xfffbeb, intensity: 1.42, sky: "emerald_day", particleColor: 0xfef3c7, riseUp: false },
+      { bg: 0xc27849, sun: 0xffedd5, intensity: 1.38, sky: "golden_dusk", particleColor: 0xfde68a, riseUp: false },
+      { bg: 0x5f8fa8, sun: 0xe0f2fe, intensity: 1.32, sky: "glacial_twilight", particleColor: 0xe0f2fe, riseUp: false },
+      { bg: 0x5c3a44, sun: 0xfecaca, intensity: 1.35, sky: "volcanic_night", particleColor: 0xfb923c, riseUp: true },
     ];
     const theme = themes[chapterIdx];
     this.scene.background = new THREE.Color(theme.bg);
     this.scene.fog = new THREE.Fog(theme.bg, 38, 72);
     this.sunLight.color.setHex(theme.sun);
     this.sunLight.intensity = theme.intensity;
+    applyProceduralHDRI(this.renderer, this.scene, theme.sky);
+    this.atmosphere.setStyle(theme.particleColor, theme.riseUp);
     this.padRangePreview.visible = false;
     this.coinPopupAccum = 0;
     this.coinPopupTimer = 0;
@@ -1630,6 +1623,8 @@ export class King3DEngine {
   private update(dt: number): void {
     this.elapsedTime += dt;
     this.particles.update(dt);
+    this.reflectiveRiver.update(dt);
+    this.atmosphere.update(dt, 0);
 
     if (this.hitVignetteTimer > 0) this.hitVignetteTimer = Math.max(0, this.hitVignetteTimer - dt);
     if (this.shakeTime > 0) {
@@ -2272,6 +2267,9 @@ export class King3DEngine {
     this.unbindEvents();
     this.clearDynamicEntities();
     this.particles.dispose();
+    this.atmosphere.dispose();
+    this.reflectiveRiver.dispose();
+    for (const m of this.pbrMaps) m.dispose();
     this.arrowGeom.dispose();
     this.frostGeom.dispose();
     this.mortarGeom.dispose();

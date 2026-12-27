@@ -3,6 +3,15 @@ import { soundEngine } from "@/audio/soundEngine";
 import type { MobControlConfig } from "../mobControl/mobEngine";
 import type { GamePhase, HudSnapshot, RunSummary } from "../types";
 import { ParticleSystem3D } from "./particles3d";
+import {
+  AmbientAtmosphere3D,
+  applyProceduralHDRI,
+  createContactShadow,
+  createProceduralPBRSurface,
+  createReflectiveWater,
+  createVolumetricBeam,
+  type PBRSurfaceMaps,
+} from "./pbrPipeline";
 import { SoldierPool3D, type SoldierPose } from "./soldierPool";
 import {
   createBadgeSprite,
@@ -122,6 +131,10 @@ export class Mob3DEngine {
   private shakeTime = 0;
   private shakeIntensity = 0;
 
+  private pbrMaps: PBRSurfaceMaps[] = [];
+  private atmosphere!: AmbientAtmosphere3D;
+  private oasisRivers: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void }[] = [];
+
   // Input
   private pointerActive = false;
   private pointerStartX = 0;
@@ -148,6 +161,8 @@ export class Mob3DEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xe7c9a9);
@@ -158,19 +173,24 @@ export class Mob3DEngine {
     this.camera.position.set(0, 23, 21.5);
     this.camera.lookAt(0, 0, -1.5);
 
-    const ambient = new THREE.AmbientLight(0xfff7ed, 0.9);
+    const ambient = new THREE.AmbientLight(0xfff7ed, 0.85);
     this.scene.add(ambient);
 
-    const sun = new THREE.DirectionalLight(0xfffbeb, 1.3);
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.38);
     sun.position.set(14, 30, 16);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.04;
     const d = 18;
     sun.shadow.camera.left = -d;
     sun.shadow.camera.right = d;
     sun.shadow.camera.top = d;
     sun.shadow.camera.bottom = -d;
     this.scene.add(sun);
+
+    applyProceduralHDRI(this.renderer, this.scene, "desert_sunset");
+    this.atmosphere = new AmbientAtmosphere3D(this.scene, 80, 24, 34, 13, 0xfde68a);
 
     this.scene.add(this.worldGroup);
     this.scene.add(this.cannonGroup);
@@ -206,30 +226,63 @@ export class Mob3DEngine {
   }
 
   private buildStaticArena(): void {
-    // Desert canyon floor
+    // Layers 1-3: Procedural Noise + Normal Map + Roughness Map Desert Sand & Cobble Arena
+    const sandPbr = createProceduralPBRSurface("sand", 6, 6);
+    const roadPbr = createProceduralPBRSurface("cobble", 2, 6);
+    this.pbrMaps.push(sandPbr, roadPbr);
+
     const sand = new THREE.Mesh(
       new THREE.PlaneGeometry(70, 70),
-      new THREE.MeshStandardMaterial({ color: 0xd8b48e, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({
+        map: sandPbr.map,
+        normalMap: sandPbr.normalMap,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughnessMap: sandPbr.roughnessMap,
+        roughness: 0.92,
+      })
     );
     sand.rotation.x = -Math.PI / 2;
     sand.position.set(0, -0.05, 0);
     sand.receiveShadow = true;
     this.scene.add(sand);
 
-    // Arena sandy-concrete road
     const road = new THREE.Mesh(
       new THREE.BoxGeometry(ARENA_HALF_W * 2, 0.25, 30),
-      new THREE.MeshStandardMaterial({ color: 0xdfd0be, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({
+        map: roadPbr.map,
+        normalMap: roadPbr.normalMap,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughnessMap: roadPbr.roughnessMap,
+        roughness: 0.85,
+      })
     );
     road.position.set(0, -0.12, -1);
     road.receiveShadow = true;
     this.scene.add(road);
 
+    // Layer 7: Mirror-Reflective Oasis Canals flanking the desert canyon!
+    for (const side of [-1, 1]) {
+      const river = createReflectiveWater(4.2, 34, 0x0ea5e9);
+      river.mesh.position.set(side * (ARENA_HALF_W + 7.2), -0.01, -1);
+      this.scene.add(river.mesh);
+      this.oasisRivers.push(river);
+    }
+
+    // Layer 10: Volumetric Sunbeams + Dramatic Crimson Fortress Spotlight
+    const sunBeam = createVolumetricBeam(0xfef3c7, 0.9, 3.8, 18, 0.14);
+    sunBeam.position.set(-2.5, 8.2, 2.0);
+    sunBeam.rotation.z = 0.28;
+    this.scene.add(sunBeam);
+
+    const fortBeam = createVolumetricBeam(0xfb7185, 0.8, 3.4, 14, 0.16);
+    fortBeam.position.set(0, 6.8, FORTRESS_Z);
+    this.scene.add(fortBeam);
+
     // Metallic curved canyon side guardrails
     const railMat = new THREE.MeshStandardMaterial({
       color: 0x64748b,
-      metalness: 0.5,
-      roughness: 0.4,
+      metalness: 0.65,
+      roughness: 0.3,
     });
     const railL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.75, 30), railMat);
     railL.position.set(-ARENA_HALF_W - 0.22, 0.35, -1);
@@ -249,7 +302,7 @@ export class Mob3DEngine {
       this.scene.add(seg);
     }
 
-    // Desert bushes & rocks along canyon sides
+    // Desert bushes & rocks with Layer 4 AO contact shadows
     const bushMat = new THREE.MeshStandardMaterial({ color: 0x65a30d, roughness: 0.85 });
     const rockMat = new THREE.MeshStandardMaterial({ color: 0xa38263, roughness: 0.9 });
     for (let i = 0; i < 20; i++) {
@@ -265,6 +318,10 @@ export class Mob3DEngine {
       mesh.position.set(x, 0.35, z);
       mesh.castShadow = true;
       this.scene.add(mesh);
+
+      const ao = createContactShadow(0.75, 0.65);
+      ao.position.set(x, 0.01, z);
+      this.scene.add(ao);
     }
   }
 
@@ -805,6 +862,8 @@ export class Mob3DEngine {
   private update(dt: number): void {
     this.elapsedTime += dt;
     this.particles.update(dt);
+    this.atmosphere.update(dt, 0);
+    for (const r of this.oasisRivers) r.update(dt);
 
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);

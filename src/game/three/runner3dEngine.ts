@@ -7,6 +7,15 @@ import {
   type BiomeConfig,
 } from "./biomes";
 import { ParticleSystem3D } from "./particles3d";
+import {
+  AmbientAtmosphere3D,
+  applyProceduralHDRI,
+  createProceduralPBRSurface,
+  createReflectiveWater,
+  createVolumetricBeam,
+  type PBRSurfaceMaps,
+  type SkyPreset,
+} from "./pbrPipeline";
 import { SoldierPool3D, type SoldierPose } from "./soldierPool";
 import {
   createBadgeSprite,
@@ -247,9 +256,12 @@ export class Runner3DEngine {
   private resizeObserver: ResizeObserver | null = null;
   private keys = { left: false, right: false };
 
-  // Lights
+  // Lights & 12-Layer PBR Pipeline
   private ambientLight: THREE.AmbientLight;
   private dirLight: THREE.DirectionalLight;
+  private atmosphere: AmbientAtmosphere3D;
+  private roadPbr: PBRSurfaceMaps;
+  private sideWaters: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void }[] = [];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -270,6 +282,8 @@ export class Runner3DEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(52, 9 / 16, 0.5, 220);
@@ -277,10 +291,12 @@ export class Runner3DEngine {
     this.ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
     this.scene.add(this.ambientLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+    this.dirLight = new THREE.DirectionalLight(0xfffbeb, 1.38);
     this.dirLight.position.set(12, 26, 16);
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.bias = -0.0008;
+    this.dirLight.shadow.normalBias = 0.04;
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 90;
     const d = 18;
@@ -290,6 +306,9 @@ export class Runner3DEngine {
     this.dirLight.shadow.camera.bottom = -d;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
+
+    this.roadPbr = createProceduralPBRSurface("asphalt", 1, 20);
+    this.atmosphere = new AmbientAtmosphere3D(this.scene, 95, 22, 42, 14, 0xfef3c7);
 
     this.scene.add(this.worldGroup);
     this.scene.add(this.heroGroup);
@@ -637,6 +656,30 @@ export class Runner3DEngine {
     this.ambientLight.color.setHex(this.biome.ambientColor);
     this.dirLight.color.setHex(this.biome.sunColor);
 
+    const skyPreset: SkyPreset =
+      this.biome.id === "ice"
+        ? "glacial_twilight"
+        : this.biome.id === "lava"
+        ? "volcanic_night"
+        : this.biome.id === "cyber"
+        ? "cyber_neon"
+        : "desert_sunset";
+    applyProceduralHDRI(this.renderer, this.scene, skyPreset);
+    this.atmosphere.setStyle(
+      this.biome.id === "ice"
+        ? 0xe0f2fe
+        : this.biome.id === "lava"
+        ? 0xfb923c
+        : this.biome.id === "cyber"
+        ? 0x22d3ee
+        : 0xfde68a,
+      this.biome.id === "lava" || this.biome.id === "cyber"
+    );
+
+    // Dispose previous reflective side canals
+    for (const w of this.sideWaters) w.dispose();
+    this.sideWaters = [];
+
     // Progressive difficulty + generous reward scaling
     this.trackLength = Math.min(340, 145 + (lvl - 1) * 10);
     this.runSpeed = Math.min(20.5, 11.2 + (lvl - 1) * 0.38);
@@ -657,23 +700,53 @@ export class Runner3DEngine {
     ground.receiveShadow = true;
     this.worldGroup.add(ground);
 
-    // 2. Textured 3D Highway Deck
+    // 2. Textured 3D Highway Deck with Normal Map + Roughness Map
     const roadTex = createRoadTexture(
       this.biome.roadBase,
       this.biome.roadStripe,
       this.biome.id === "cyber"
     );
     roadTex.repeat.set(1, Math.round(totalLen / 12));
+    this.roadPbr.normalMap.repeat.set(1, Math.round(totalLen / 10));
+    this.roadPbr.roughnessMap.repeat.set(1, Math.round(totalLen / 10));
     const roadGeom = new THREE.BoxGeometry(ROAD_HALF_W * 2, 0.3, totalLen);
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex,
-      roughness: this.biome.slippery ? 0.18 : 0.78,
-      metalness: this.biome.slippery ? 0.25 : 0.05,
+      normalMap: this.roadPbr.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: this.roadPbr.roughnessMap,
+      roughness: this.biome.slippery ? 0.16 : 0.82,
+      metalness: this.biome.slippery ? 0.35 : 0.08,
     });
     const road = new THREE.Mesh(roadGeom, roadMat);
     road.position.set(0, -0.15, -totalLen * 0.5 + 15);
     road.receiveShadow = true;
     this.worldGroup.add(road);
+
+    // Layer 7: Mirror-Reflective Side Canals / Glacial Ice Lakes flanking the highway!
+    const waterTint =
+      this.biome.id === "lava"
+        ? 0xf97316
+        : this.biome.id === "cyber"
+        ? 0x06b6d4
+        : 0x38bdf8;
+    for (const side of [-1, 1]) {
+      const canal = createReflectiveWater(4.6, totalLen, waterTint);
+      canal.mesh.position.set(side * (ROAD_HALF_W + 2.8), -0.02, -totalLen * 0.5 + 15);
+      this.worldGroup.add(canal.mesh);
+      this.sideWaters.push(canal);
+    }
+
+    // Layer 10: Dramatic Volumetric Spotlight over the Boss Arena
+    const bossSpot = createVolumetricBeam(
+      this.biome.id === "cyber" ? 0x22d3ee : 0xfde047,
+      1.2,
+      5.2,
+      20,
+      0.16
+    );
+    bossSpot.position.set(0, 9.5, this.bossZ);
+    this.worldGroup.add(bossSpot);
 
     // 3. Glowing Side Guardrails
     const railGeom = new THREE.BoxGeometry(0.35, 0.55, totalLen);
@@ -1720,6 +1793,20 @@ export class Runner3DEngine {
   private update(dt: number): void {
     this.elapsedTime += dt;
     this.particles.update(dt);
+    this.atmosphere.update(dt, this.playerZ - 14);
+    for (const w of this.sideWaters) w.update(dt);
+
+    // Layer 11: Dynamic FOV motion-blur speed feel during sprints & power boosts!
+    const targetFov =
+      this.phase === "running"
+        ? this.powerBoostTimer > 0
+          ? 58
+          : 52 + Math.min(4, (this.runSpeed - 11.2) * 0.4)
+        : 52;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.shakeTime > 0) {
       this.shakeTime = Math.max(0, this.shakeTime - dt);
