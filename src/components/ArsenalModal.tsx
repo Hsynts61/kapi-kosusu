@@ -5,6 +5,8 @@ import {
   Check,
   Coins,
   Crosshair,
+  Crown,
+  Footprints,
   Lock,
   Shield,
   Sparkles,
@@ -14,10 +16,12 @@ import {
 import {
   CANNON_DEFINITIONS,
   HERO_DEFINITIONS,
+  KING_DOCTRINE_DEFINITIONS,
   SKIN_DEFINITIONS,
   type CannonId,
   type GameMode,
   type HeroId,
+  type KingDoctrineId,
   type PlayerProfile,
   type SkinId,
   type UpgradeKey,
@@ -31,6 +35,7 @@ interface ArsenalModalProps {
   onSelectOrBuyCannon: (id: CannonId) => void;
   onSelectOrBuySkin: (id: SkinId) => void;
   onSelectOrBuyHero: (id: HeroId) => void;
+  onSelectOrBuyKingDoctrine: (id: KingDoctrineId) => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
 }
 
@@ -41,9 +46,13 @@ export function ArsenalModal({
   onSelectOrBuyCannon,
   onSelectOrBuySkin,
   onSelectOrBuyHero,
+  onSelectOrBuyKingDoctrine,
   onBuyUpgrade,
 }: ArsenalModalProps) {
-  const [tab, setTab] = useState<"heroes" | "cannons" | "skins">("heroes");
+  const [upgradeMode, setUpgradeMode] = useState<GameMode>(mode);
+  const [tab, setTab] = useState<"heroes" | "cannons" | "king" | "skins">(
+    mode === "king" ? "king" : mode === "cannon" ? "cannons" : "heroes"
+  );
 
   return (
     <div
@@ -51,7 +60,7 @@ export function ArsenalModal({
       onClick={onClose}
     >
       <div
-        className="animate-modal-pop flex max-h-[86%] w-full max-w-[368px] flex-col overflow-hidden rounded-3xl border border-white/20 bg-slate-900 text-white shadow-2xl"
+        className="animate-modal-pop flex max-h-[88%] w-full max-w-[372px] flex-col overflow-hidden rounded-3xl border border-white/20 bg-slate-900 text-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -62,7 +71,7 @@ export function ArsenalModal({
             </div>
             <div>
               <h2 className="text-base font-black leading-tight">
-                Arsenal & Yükseltmeler
+                Arsenal & Geliştirmeler
               </h2>
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300 tabular-nums">
                 <Coins className="h-3 w-3" />
@@ -82,52 +91,112 @@ export function ArsenalModal({
           </button>
         </div>
 
-        {/* Permanent Stat Upgrades Bar */}
-        <div className="border-b border-white/10 bg-slate-950/40 p-2.5">
+        {/* Per-Game Permanent Upgrades Selector & Bar */}
+        <div className="border-b border-white/10 bg-slate-950/45 p-2.5">
+          <div className="mb-2 grid grid-cols-3 gap-1 rounded-xl bg-slate-900/90 p-1 ring-1 ring-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradeMode("runner");
+                setTab("heroes");
+              }}
+              className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[10px] font-black transition ${
+                upgradeMode === "runner"
+                  ? "bg-sky-500 text-white shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Footprints className="h-3 w-3" />
+              <span>Kapı Koşusu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradeMode("cannon");
+                setTab("cannons");
+              }}
+              className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[10px] font-black transition ${
+                upgradeMode === "cannon"
+                  ? "bg-rose-500 text-white shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Crosshair className="h-3 w-3" />
+              <span>Ordu Topu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUpgradeMode("king");
+                setTab("king");
+              }}
+              className={`flex items-center justify-center gap-1 rounded-lg py-1 text-[10px] font-black transition ${
+                upgradeMode === "king"
+                  ? "bg-emerald-500 text-white shadow"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Crown className="h-3 w-3" />
+              <span>Kral Savun</span>
+            </button>
+          </div>
+
           <UpgradeShop
             profile={profile}
-            mode={mode}
+            mode={upgradeMode}
             onBuyUpgrade={onBuyUpgrade}
             compact
           />
         </div>
 
-        {/* 3-Tab Switcher: Kahramanlar | Toplar | Kostümler */}
-        <div className="grid grid-cols-3 gap-1 border-b border-white/10 bg-slate-950/60 p-2">
+        {/* 4-Tab Equipment Switcher */}
+        <div className="grid grid-cols-4 gap-1 border-b border-white/10 bg-slate-950/60 p-2">
           <button
             type="button"
             onClick={() => setTab("heroes")}
-            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-black transition ${
               tab === "heroes"
-                ? "bg-emerald-500 text-white shadow"
+                ? "bg-sky-500 text-white shadow"
                 : "bg-slate-800/70 text-slate-300 hover:text-white"
             }`}
           >
-            <Shield className="h-3.5 w-3.5" />
+            <Shield className="h-3 w-3 shrink-0" />
             <span>Kahraman</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("cannons")}
-            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-black transition ${
               tab === "cannons"
-                ? "bg-sky-500 text-white shadow"
+                ? "bg-rose-500 text-white shadow"
                 : "bg-slate-800/70 text-slate-300 hover:text-white"
             }`}
           >
-            <Crosshair className="h-3.5 w-3.5" />
+            <Crosshair className="h-3 w-3 shrink-0" />
             <span>Toplar</span>
           </button>
           <button
             type="button"
+            onClick={() => setTab("king")}
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-black transition ${
+              tab === "king"
+                ? "bg-emerald-500 text-white shadow"
+                : "bg-slate-800/70 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Crown className="h-3 w-3 shrink-0" />
+            <span>Kraliyet</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("skins")}
-            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-black transition ${
+            className={`flex items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-black transition ${
               tab === "skins"
                 ? "bg-amber-500 text-slate-950 shadow"
                 : "bg-slate-800/70 text-slate-300 hover:text-white"
             }`}
           >
-            <Users className="h-3.5 w-3.5" />
+            <Users className="h-3 w-3 shrink-0" />
             <span>Kostüm</span>
           </button>
         </div>
@@ -145,7 +214,7 @@ export function ArsenalModal({
                     key={h.id}
                     className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 transition ${
                       equipped
-                        ? "bg-emerald-500/20 ring-2 ring-emerald-400"
+                        ? "bg-sky-500/20 ring-2 ring-sky-400"
                         : "bg-slate-800/75 ring-1 ring-white/10"
                     }`}
                   >
@@ -214,7 +283,7 @@ export function ArsenalModal({
                     key={c.id}
                     className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 transition ${
                       equipped
-                        ? "bg-sky-500/20 ring-2 ring-sky-400"
+                        ? "bg-rose-500/20 ring-2 ring-rose-400"
                         : "bg-slate-800/75 ring-1 ring-white/10"
                     }`}
                   >
@@ -277,6 +346,75 @@ export function ArsenalModal({
                   </div>
                 );
               })
+            : tab === "king"
+            ? KING_DOCTRINE_DEFINITIONS.map((d) => {
+                const unlocked = (profile.unlocked_king_doctrines ?? ["royal"]).includes(d.id);
+                const equipped = (profile.equipped_king_doctrine ?? "royal") === d.id;
+                const canAfford = profile.coins >= d.cost;
+
+                return (
+                  <div
+                    key={d.id}
+                    className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 transition ${
+                      equipped
+                        ? "bg-emerald-500/20 ring-2 ring-emerald-400"
+                        : "bg-slate-800/75 ring-1 ring-white/10"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 overflow-hidden">
+                      <div
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl shadow-inner ring-2 ring-white/25"
+                        style={{
+                          background: `linear-gradient(135deg, ${d.accentColor}, ${d.bodyColor})`,
+                        }}
+                      >
+                        {d.emoji}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-black text-white">
+                          {d.name}
+                        </div>
+                        <div className="mt-0.5 inline-block rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                          {d.perkLabel}
+                        </div>
+                        <div className="mt-0.5 text-[11px] leading-snug text-slate-400">
+                          {d.desc}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!unlocked && !canAfford}
+                      onClick={() => onSelectOrBuyKingDoctrine(d.id)}
+                      className={`flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-black transition active:scale-95 ${
+                        equipped
+                          ? "bg-emerald-500 text-white"
+                          : unlocked
+                          ? "bg-sky-500 text-white hover:bg-sky-400"
+                          : canAfford
+                          ? "bg-amber-400 text-slate-950 hover:bg-amber-300"
+                          : "cursor-not-allowed bg-slate-700 text-slate-400"
+                      }`}
+                    >
+                      {equipped ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Aktif</span>
+                        </>
+                      ) : unlocked ? (
+                        <span>Seç</span>
+                      ) : (
+                        <>
+                          {!canAfford && <Lock className="h-3 w-3" />}
+                          <Coins className="h-3 w-3" />
+                          <span>{d.cost}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })
             : SKIN_DEFINITIONS.map((s) => {
                 const unlocked = profile.unlocked_skins.includes(s.id);
                 const equipped = profile.equipped_skin === s.id;
@@ -292,21 +430,20 @@ export function ArsenalModal({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden">
-                      <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-slate-950/60 ring-2 ring-white/20">
-                        <span
-                          className="h-3.5 w-3.5 rounded-full"
-                          style={{ backgroundColor: s.headColor }}
-                        />
-                        <span
-                          className="mt-0.5 h-4 w-5 rounded-md"
-                          style={{ backgroundColor: s.bodyColor }}
-                        />
+                      <div
+                        className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl shadow-inner ring-2 ring-white/25"
+                        style={{
+                          background: `linear-gradient(135deg, ${s.headColor}, ${s.bodyColor})`,
+                        }}
+                      >
+                        <span className="h-3 w-3 rounded-full bg-white/90" />
+                        <span className="mt-0.5 h-4 w-5 rounded-t-md bg-slate-950/35" />
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-sm font-black text-white">
                           {s.name}
                         </div>
-                        <div className="mt-0.5 inline-block rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300">
+                        <div className="mt-0.5 inline-block rounded-md bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-300">
                           {s.perkLabel}
                         </div>
                         <div className="mt-0.5 text-[11px] leading-snug text-slate-400">

@@ -1,13 +1,27 @@
 "use client";
 
-import { Coins, Swords, TrendingUp, Users } from "lucide-react";
+import {
+  Coins,
+  Crosshair,
+  Crown,
+  Flame,
+  Shield,
+  Swords,
+  TrendingUp,
+  Users,
+  Zap,
+} from "lucide-react";
 import {
   getCannonFireRate,
   getIncomeMultiplier,
+  getKingCastleBonusHp,
+  getKingStartingGold,
+  getKingTowerPower,
+  getMobChampChargeBonus,
   getStartingSquadSize,
   getUnitPower,
   getUpgradeCost,
-  UPGRADE_DEFINITIONS,
+  getUpgradesForMode,
   type GameMode,
   type PlayerProfile,
   type UpgradeKey,
@@ -26,28 +40,58 @@ export function UpgradeShop({
   onBuyUpgrade,
   compact = false,
 }: UpgradeShopProps) {
+  const upgrades = getUpgradesForMode(mode);
+
   const getStatPreview = (key: UpgradeKey) => {
-    if (key === "squad") {
-      return mode === "cannon"
-        ? `${getCannonFireRate(profile.upgrade_squad)}/sn Atış`
-        : `${getStartingSquadSize(profile.upgrade_squad)} Asker`;
+    switch (key) {
+      case "squad":
+        return `${getStartingSquadSize(profile.upgrade_squad)} Asker`;
+      case "income":
+        return `${getIncomeMultiplier(profile.upgrade_income)}x Altın`;
+      case "power":
+        return `%${Math.round(getUnitPower(profile.upgrade_power) * 100)} Güç`;
+      case "mob_rate":
+        return `${getCannonFireRate(profile.mob_upgrade_rate ?? 1)}/sn Atış`;
+      case "mob_champ":
+        return `%${Math.round(getMobChampChargeBonus(profile.mob_upgrade_champ ?? 1) * 100)} Şarj`;
+      case "mob_power":
+        return `%${Math.round(getUnitPower(profile.mob_upgrade_power ?? 1) * 100)} Hasar`;
+      case "king_tower":
+        return `%${Math.round(getKingTowerPower(profile.king_upgrade_tower ?? 1) * 100)} Kule`;
+      case "king_castle":
+        return `+${getKingCastleBonusHp(profile.king_upgrade_castle ?? 1)} Kale`;
+      case "king_hero":
+        return `${getKingStartingGold(profile.king_upgrade_hero ?? 1)}🪙 Başla`;
     }
-    if (key === "income") {
-      return `${getIncomeMultiplier(profile.upgrade_income)}x Altın`;
-    }
-    return `${Math.round(getUnitPower(profile.upgrade_power) * 100)}% Güç`;
   };
 
   const getIcon = (key: UpgradeKey) => {
-    if (key === "squad") return <Users className="h-4 w-4 text-sky-400" />;
-    if (key === "income") return <TrendingUp className="h-4 w-4 text-amber-400" />;
-    return <Swords className="h-4 w-4 text-rose-400" />;
+    switch (key) {
+      case "squad":
+        return <Users className="h-4 w-4 text-sky-400" />;
+      case "income":
+        return <TrendingUp className="h-4 w-4 text-amber-400" />;
+      case "power":
+        return <Swords className="h-4 w-4 text-rose-400" />;
+      case "mob_rate":
+        return <Crosshair className="h-4 w-4 text-orange-400" />;
+      case "mob_champ":
+        return <Zap className="h-4 w-4 text-yellow-400" />;
+      case "mob_power":
+        return <Flame className="h-4 w-4 text-rose-400" />;
+      case "king_tower":
+        return <Swords className="h-4 w-4 text-emerald-400" />;
+      case "king_castle":
+        return <Shield className="h-4 w-4 text-sky-400" />;
+      case "king_hero":
+        return <Crown className="h-4 w-4 text-amber-400" />;
+    }
   };
 
   return (
     <div className="grid w-full grid-cols-3 gap-2">
-      {UPGRADE_DEFINITIONS.map((def) => {
-        const level = profile[def.field];
+      {upgrades.map((def) => {
+        const level = profile[def.field] ?? 1;
         const cost = getUpgradeCost(def.key, level);
         const canAfford = profile.coins >= cost;
 

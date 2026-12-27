@@ -1,15 +1,18 @@
 import * as THREE from "three";
 import { soundEngine } from "@/audio/soundEngine";
 import type { GamePhase, HudSnapshot, RunSummary } from "@/game/types";
+import type { KingDoctrineId } from "@/lib/types";
 import { ParticleSystem3D } from "./particles3d";
 import { drawBadgeCanvas } from "./textures";
 
 export interface KingDefenseConfig {
   levelNumber: number;
   startingGold: number;
-  fireRate: number;
+  castleBonusHp: number;
+  towerPower: number;
+  heroLevel: number;
   incomeMultiplier: number;
-  unitPower: number;
+  doctrine: KingDoctrineId;
   unitBodyColor: string;
   unitHeadColor: string;
 }
@@ -20,7 +23,7 @@ export interface King3DCallbacks {
 }
 
 type EnemyKind = "balloon" | "raider" | "armored" | "boss";
-type TowerKind = "ballista" | "mortar";
+type TowerKind = "ballista" | "frost" | "mortar";
 
 interface DefenseEnemy {
   id: number;
@@ -36,8 +39,12 @@ interface DefenseEnemy {
   radius: number;
   bobPhase: number;
   hitFlash: number;
+  slowTimer: number;
   group: THREE.Group;
   hpFill: THREE.Mesh;
+  frostAura: THREE.Mesh;
+  propellers?: THREE.Mesh[];
+  legs?: THREE.Mesh[];
 }
 
 interface BuildPad {
@@ -48,7 +55,7 @@ interface BuildPad {
   level: number; // 0 = unbuilt, 1..3
   maxLevel: number;
   baseCost: number;
-  buildProgress: number; // 0..1 while King stands on pad
+  buildProgress: number;
   fireCooldown: number;
   padMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
@@ -59,16 +66,17 @@ interface BuildPad {
   badgeTex: THREE.CanvasTexture;
 }
 
-interface ArrowProjectile {
+interface Projectile3D {
   x: number;
   y: number;
   z: number;
   vx: number;
   vy: number;
   vz: number;
+  gravity: number;
   damage: number;
   splashRadius: number;
-  isFlame: boolean;
+  kind: "arrow" | "frost" | "flame" | "mortar";
   life: number;
   mesh: THREE.Mesh;
 }
@@ -90,15 +98,72 @@ const PLATEAU_MAX_X = 1.25;
 const PLATEAU_MIN_Z = -9.5;
 const PLATEAU_MAX_Z = 9.2;
 const LANE_X = 4.65;
-const LANE_START_Z = -16.5;
+const LANE_START_Z = -16.8;
 const CASTLE_Z = 10.6;
 
-function createDashedPadTexture(costText: string, affordable: boolean, built: boolean): THREE.CanvasTexture {
+function createMeadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#48a64d";
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Soft sunlit grass patches
+  for (let i = 0; i < 420; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const r = 8 + Math.random() * 26;
+    ctx.fillStyle =
+      i % 3 === 0
+        ? "rgba(134, 239, 172, 0.14)"
+        : i % 3 === 1
+        ? "rgba(22, 101, 52, 0.13)"
+        : "rgba(74, 222, 128, 0.12)";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Tiny wildflower accents
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "rgba(254, 240, 138, 0.55)" : "rgba(255, 255, 255, 0.45)";
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 6);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createSiegeRoadTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
-  canvas.height = 256;
-  drawDashedPadCanvas(canvas, costText, affordable, built);
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  ctx.fillStyle = "#d8c394";
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Worn cart-wheel ruts
+  ctx.fillStyle = "rgba(146, 114, 68, 0.25)";
+  ctx.fillRect(58, 0, 28, 512);
+  ctx.fillRect(170, 0, 28, 512);
+
+  // Cobblestone speckles
+  for (let i = 0; i < 360; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.14)" : "rgba(120,85,45,0.16)";
+    ctx.fillRect(Math.random() * 256, Math.random() * 512, 6 + Math.random() * 8, 5 + Math.random() * 7);
+  }
+
   const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 5);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -106,24 +171,37 @@ function createDashedPadTexture(costText: string, affordable: boolean, built: bo
 function drawDashedPadCanvas(
   canvas: HTMLCanvasElement,
   costText: string,
+  kindLabel: string,
   affordable: boolean,
-  built: boolean
+  built: boolean,
+  kind: TowerKind
 ): void {
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, 256, 256);
 
-  // Semi-transparent pad fill
+  const tint =
+    kind === "frost"
+      ? "rgba(56, 189, 248, 0.30)"
+      : kind === "mortar"
+      ? "rgba(249, 115, 22, 0.30)"
+      : "rgba(250, 204, 21, 0.28)";
+
   ctx.fillStyle = built
-    ? "rgba(15, 23, 42, 0.35)"
+    ? "rgba(15, 23, 42, 0.32)"
     : affordable
-    ? "rgba(250, 204, 21, 0.28)"
-    : "rgba(30, 41, 59, 0.45)";
+    ? tint
+    : "rgba(15, 23, 42, 0.5)";
   ctx.beginPath();
-  ctx.roundRect(18, 18, 220, 220, 28);
+  ctx.roundRect(16, 16, 224, 224, 28);
   ctx.fill();
 
-  // Dashed white/gold border (Kingshot signature style!)
-  ctx.strokeStyle = affordable ? "#fef08a" : "#ffffff";
+  ctx.strokeStyle = affordable
+    ? kind === "frost"
+      ? "#7dd3fc"
+      : kind === "mortar"
+      ? "#fdba74"
+      : "#fef08a"
+    : "#e2e8f0";
   ctx.lineWidth = 12;
   ctx.setLineDash([28, 18]);
   ctx.beginPath();
@@ -132,27 +210,30 @@ function drawDashedPadCanvas(
   ctx.setLineDash([]);
 
   if (!built) {
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 72px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "900 26px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    ctx.fillText(kindLabel, 128, 56);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 68px system-ui, -apple-system, sans-serif";
     ctx.shadowColor = "rgba(0,0,0,0.65)";
     ctx.shadowBlur = 8;
-    ctx.fillText(costText, 128, 108);
+    ctx.fillText(costText, 128, 122);
 
-    // Gold coin icon
     ctx.shadowBlur = 0;
     ctx.fillStyle = "#facc15";
     ctx.beginPath();
-    ctx.arc(128, 182, 26, 0, Math.PI * 2);
+    ctx.arc(128, 190, 24, 0, Math.PI * 2);
     ctx.fill();
     ctx.lineWidth = 5;
     ctx.strokeStyle = "#b45309";
     ctx.stroke();
 
     ctx.fillStyle = "#92400e";
-    ctx.font = "900 28px system-ui, sans-serif";
-    ctx.fillText("★", 128, 184);
+    ctx.font = "900 24px system-ui, sans-serif";
+    ctx.fillText("★", 128, 192);
   }
 }
 
@@ -174,17 +255,17 @@ export class King3DEngine {
   private hudEmitTimer = 0;
 
   private phase: GamePhase = "ready";
-  private runGold = 45;
+  private runGold = 50;
   private totalGoldCollected = 0;
   private score = 0;
-  private ultiCharge = 30;
+  private ultiCharge = 35;
   private hitVignetteTimer = 0;
   private shakeTime = 0;
   private shakeIntensity = 0;
 
   // Castle HP & Wave State
-  private castleMaxHp = 100;
-  private castleHp = 100;
+  private castleMaxHp = 120;
+  private castleHp = 120;
   private castleBadge!: {
     sprite: THREE.Sprite;
     canvas: HTMLCanvasElement;
@@ -203,32 +284,41 @@ export class King3DEngine {
   private kingHorseLegs: THREE.Mesh[] = [];
   private kingCape!: THREE.Mesh;
   private kingRangeRing!: THREE.Mesh;
+  private kingBow!: THREE.Mesh;
   private kingX = -1.8;
-  private kingZ = 1.5;
-  private kingVx = 0;
-  private kingVz = 0;
+  private kingZ = 1.2;
   private kingFacing = Math.PI * 0.5;
   private kingFireCooldown = 0;
+  private kingBowRecoil = 0;
 
-  // Dynamic Entities
+  // Dynamic Entities & Scenery Animators
   private pads: BuildPad[] = [];
   private enemies: DefenseEnemy[] = [];
-  private arrows: ArrowProjectile[] = [];
+  private projectiles: Projectile3D[] = [];
   private coins: DroppedCoin[] = [];
   private torches: THREE.Mesh[] = [];
+  private flags: THREE.Mesh[] = [];
   private nextEnemyId = 1;
 
   // Shared Geometries & Materials
   private arrowGeom = new THREE.BoxGeometry(0.11, 0.11, 0.95);
+  private frostGeom = new THREE.OctahedronGeometry(0.24, 0);
+  private mortarGeom = new THREE.SphereGeometry(0.38, 10, 8);
   private arrowBlueMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+  private arrowFrostMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
   private arrowFlameMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+  private mortarMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.9,
+  });
   private coinGeom = new THREE.CylinderGeometry(0.32, 0.32, 0.1, 14);
   private coinMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
     emissive: 0xd97706,
     emissiveIntensity: 0.35,
-    metalness: 0.65,
-    roughness: 0.25,
+    metalness: 0.68,
+    roughness: 0.22,
   });
 
   // Input (Virtual Joystick Drag + WASD/Arrows)
@@ -260,32 +350,36 @@ export class King3DEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.1;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x52a856);
-    this.scene.fog = new THREE.Fog(0x52a856, 36, 68);
+    this.scene.background = new THREE.Color(0x4ba858);
+    this.scene.fog = new THREE.Fog(0x4ba858, 38, 72);
 
-    this.camera = new THREE.PerspectiveCamera(44, 9 / 16, 0.5, 110);
+    this.camera = new THREE.PerspectiveCamera(44, 9 / 16, 0.5, 115);
     this.camera.position.set(-2.2, 23.5, 17.5);
     this.camera.lookAt(0.4, 0, 1.0);
 
-    // Bright daylight lighting matching Kingshot vibrant meadow look
-    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x2d6a36, 1.05);
+    // Rich sunlit daylight + warm bounce
+    const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x1e5631, 1.1);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfffbeb, 1.35);
-    sun.position.set(-12, 26, 14);
+    const sun = new THREE.DirectionalLight(0xfffbeb, 1.42);
+    sun.position.set(-14, 28, 16);
     sun.castShadow = true;
     sun.shadow.mapSize.width = 1024;
     sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 65;
+    sun.shadow.camera.far = 68;
     sun.shadow.camera.left = -16;
     sun.shadow.camera.right = 16;
     sun.shadow.camera.top = 20;
     sun.shadow.camera.bottom = -20;
     this.scene.add(sun);
+
+    const campGlow = new THREE.PointLight(0xf97316, 1.4, 10);
+    campGlow.position.set(-4.6, 1.8, -4.4);
+    this.scene.add(campGlow);
 
     this.particles = new ParticleSystem3D(this.scene);
 
@@ -299,15 +393,16 @@ export class King3DEngine {
   }
 
   private buildEnvironment(): void {
-    // 1. Lush Green Highland Plateau (left/center)
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x4ca84f, roughness: 0.92 });
+    // 1. Textured Lush Green Highland Plateau
+    const meadowTex = createMeadowTexture();
+    const grassMat = new THREE.MeshStandardMaterial({ map: meadowTex, roughness: 0.9 });
     const plateau = new THREE.Mesh(new THREE.BoxGeometry(16, 2.2, 34), grassMat);
     plateau.position.set(-5.8, -1.1, 0);
     plateau.receiveShadow = true;
     this.scene.add(plateau);
 
-    // 2. Curved Sandy Dirt Path on the Plateau (matching screenshot)
-    const pathMat = new THREE.MeshStandardMaterial({ color: 0xe6d5a9, roughness: 0.95 });
+    // 2. Curved Sandy Dirt Path on the Plateau
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0xe8d7ad, roughness: 0.94 });
     const pathCurvePoints = [
       { x: -4.2, z: -4.5, rx: 4.8, rz: 2.3, rot: -0.2 },
       { x: -1.1, z: -6.2, rx: 4.4, rz: 2.2, rot: 0.15 },
@@ -315,7 +410,7 @@ export class King3DEngine {
       { x: -2.2, z: 4.0, rx: 3.4, rz: 2.4, rot: 0.35 },
     ];
     for (const seg of pathCurvePoints) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.08, 20), pathMat);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.08, 22), pathMat);
       m.scale.set(seg.rx, 1, seg.rz);
       m.position.set(seg.x, 0.03, seg.z);
       m.rotation.y = seg.rot;
@@ -323,23 +418,32 @@ export class King3DEngine {
       this.scene.add(m);
     }
 
-    // 3. Stone Cliff Retaining Wall along x = 2.15 (separating plateau from siege lane)
-    const cliffMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
-    const cliffTrimMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
-    const cliff = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 34), cliffMat);
+    // 3. Crenelated Stone Fortress Cliff Retaining Wall along x = 2.15
+    const cliffMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+    const stoneTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72 });
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.4, 34), cliffMat);
     cliff.position.set(2.15, -0.95, 0);
     cliff.receiveShadow = true;
     cliff.castShadow = true;
     this.scene.add(cliff);
 
-    const cliffLip = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.25, 34), cliffTrimMat);
-    cliffLip.position.set(2.1, 0.2, 0);
+    const cliffLip = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.28, 34), stoneTrimMat);
+    cliffLip.position.set(2.12, 0.22, 0);
     this.scene.add(cliffLip);
 
-    // 4. Lower Siege Lane (where Red Balloons & Raiders advance!)
+    // Battlement merlons along the cliff parapet
+    for (let z = -11; z <= 9; z += 2.2) {
+      const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.95), stoneTrimMat);
+      merlon.position.set(2.38, 0.52, z);
+      merlon.castShadow = true;
+      this.scene.add(merlon);
+    }
+
+    // 4. Textured Lower Siege Road (where Red Balloons & Raiders advance)
+    const roadTex = createSiegeRoadTexture();
     const laneFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(6.8, 36),
-      new THREE.MeshStandardMaterial({ color: 0xd9c79b, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92 })
     );
     laneFloor.rotation.x = -Math.PI / 2;
     laneFloor.position.set(5.4, -1.65, 0);
@@ -348,40 +452,70 @@ export class King3DEngine {
 
     // Outer right canyon grass bank
     const rightBank = new THREE.Mesh(
-      new THREE.BoxGeometry(8, 2.4, 36),
-      new THREE.MeshStandardMaterial({ color: 0x3f8f44, roughness: 0.92 })
+      new THREE.BoxGeometry(8, 2.5, 36),
+      new THREE.MeshStandardMaterial({ color: 0x3a8640, roughness: 0.92 })
     );
-    rightBank.position.set(11.8, -0.9, 0);
+    rightBank.position.set(11.8, -0.88, 0);
     this.scene.add(rightBank);
 
-    // 5. Stylized Low-Poly Pine Trees & Boulders around top/left edges
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f7d4a, roughness: 0.85 });
+    // 5. Medieval Royal Command Tent & Camp on Left Plateau
+    const tentGroup = new THREE.Group();
+    const tentRoofMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55 });
+    const tentWallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.88 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.65, roughness: 0.25 });
+
+    const tentBase = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.5, 1.2, 8), tentWallMat);
+    tentBase.position.y = 0.6;
+    tentBase.castShadow = true;
+    tentGroup.add(tentBase);
+
+    const tentCone = new THREE.Mesh(new THREE.ConeGeometry(1.65, 1.35, 8), tentRoofMat);
+    tentCone.position.y = 1.85;
+    tentCone.castShadow = true;
+    tentGroup.add(tentCone);
+
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), goldMat);
+    finial.position.y = 2.6;
+    tentGroup.add(finial);
+
+    // Supply crates next to tent
+    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.65), woodMat);
+    crate1.position.set(1.5, 0.28, 0.7);
+    crate1.castShadow = true;
+    tentGroup.add(crate1);
+
+    tentGroup.position.set(-4.8, 0, -7.2);
+    this.scene.add(tentGroup);
+
+    // 6. Stylized Low-Poly Pine Trees & Boulders
+    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e6b3a, roughness: 0.85 });
+    const leafLightMat = new THREE.MeshStandardMaterial({ color: 0x2f854f, roughness: 0.82 });
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
 
     const treeSpots: [number, number, number][] = [
-      [-5.6, -10.8, 1.15],
-      [-3.5, -11.4, 0.95],
-      [-0.6, -11.2, 1.05],
-      [-6.5, -6.5, 1.0],
-      [-6.8, 0.5, 1.1],
+      [-5.9, -10.8, 1.2],
+      [-3.4, -11.4, 1.0],
+      [-0.6, -11.2, 1.1],
+      [-6.5, -3.5, 1.05],
+      [-6.8, 1.2, 1.15],
       [-6.4, 6.8, 1.05],
       [-4.2, 10.2, 0.95],
-      [9.0, -9.0, 1.1],
-      [9.2, -2.5, 1.0],
-      [9.1, 4.5, 1.15],
+      [9.0, -9.2, 1.15],
+      [9.2, -2.5, 1.05],
+      [9.1, 4.5, 1.2],
     ];
     for (const [tx, tz, sc] of treeSpots) {
       const tree = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.9, 7), trunkMat);
-      trunk.position.y = 0.45;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.95, 7), woodMat);
+      trunk.position.y = 0.48;
       tree.add(trunk);
-      const cone1 = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.7, 7), leafMat);
+      const cone1 = new THREE.Mesh(new THREE.ConeGeometry(1.0, 1.75, 7), leafDarkMat);
       cone1.position.y = 1.5;
       cone1.castShadow = true;
       tree.add(cone1);
-      const cone2 = new THREE.Mesh(new THREE.ConeGeometry(0.68, 1.3, 7), leafMat);
-      cone2.position.y = 2.35;
+      const cone2 = new THREE.Mesh(new THREE.ConeGeometry(0.72, 1.35, 7), leafLightMat);
+      cone2.position.y = 2.4;
       cone2.castShadow = true;
       tree.add(cone2);
       tree.position.set(tx, 0, tz);
@@ -391,14 +525,14 @@ export class King3DEngine {
 
     const rockSpots: [number, number, number][] = [
       [-4.6, -9.8, 0.85],
-      [-2.2, -10.4, 0.65],
-      [-5.8, -2.2, 0.75],
-      [-5.6, 8.8, 0.8],
+      [-2.1, -10.4, 0.7],
+      [-5.7, -1.8, 0.8],
+      [-5.6, 8.8, 0.85],
     ];
     for (const [rx, rz, sc] of rockSpots) {
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), rockMat);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), rockMat);
       rock.position.set(rx, 0.32 * sc, rz);
-      rock.scale.set(sc * 1.2, sc * 0.75, sc);
+      rock.scale.set(sc * 1.25, sc * 0.72, sc);
       rock.rotation.set(0.3, rx, 0.2);
       rock.castShadow = true;
       this.scene.add(rock);
@@ -406,53 +540,81 @@ export class King3DEngine {
 
     // Wooden Torches with flickering flames
     const torchSpots: [number, number][] = [
-      [-4.6, -4.6],
-      [1.2, -7.2],
-      [1.2, 8.4],
+      [-4.6, -4.5],
+      [1.35, -7.2],
+      [1.35, 8.5],
     ];
     for (const [tx, tz] of torchSpots) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.35, 6), trunkMat);
-      pole.position.set(tx, 0.68, tz);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 1.45, 6), woodMat);
+      pole.position.set(tx, 0.72, tz);
       this.scene.add(pole);
 
       const flame = new THREE.Mesh(
-        new THREE.SphereGeometry(0.22, 8, 8),
+        new THREE.ConeGeometry(0.22, 0.52, 7),
         new THREE.MeshBasicMaterial({ color: 0xf97316 })
       );
-      flame.position.set(tx, 1.48, tz);
+      flame.position.set(tx, 1.62, tz);
       this.scene.add(flame);
       this.torches.push(flame);
     }
 
-    // 6. Royal Castle Gate at the bottom of the Siege Lane
+    // 7. Detailed 3D Royal Castle Gate at the bottom of the Siege Lane
     const castle = new THREE.Group();
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xdbe4f0, roughness: 0.72 });
     const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
-    const blueRoofMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.5 });
-    const woodGateMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+    const blueRoofMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45 });
+    const flagMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.25,
+      side: THREE.DoubleSide,
+    });
 
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.8, 1.4), stoneMat);
-    wall.position.y = 1.4;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.0, 1.6), stoneMat);
+    wall.position.y = 1.5;
     wall.castShadow = true;
     castle.add(wall);
 
-    const gate = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.1, 1.5), woodGateMat);
-    gate.position.y = 1.05;
-    castle.add(gate);
+    // Wall battlements
+    for (let bx = -1.6; bx <= 1.6; bx += 0.8) {
+      const batt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.45, 0.5), stoneMat);
+      batt.position.set(bx, 3.22, -0.55);
+      castle.add(batt);
+    }
 
-    for (const side of [-2.4, 2.4]) {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 3.8, 10), stoneMat);
-      tower.position.set(side, 1.9, 0);
+    // Wooden gate with iron portcullis bars
+    const gate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 1.68), woodMat);
+    gate.position.y = 1.1;
+    castle.add(gate);
+    for (let gx = -0.75; gx <= 0.75; gx += 0.375) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 1.74), darkStoneMat);
+      bar.position.set(gx, 1.1, 0);
+      castle.add(bar);
+    }
+
+    // Twin Castle Towers + Animated Royal Pennant Flags
+    for (const side of [-2.5, 2.5]) {
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 4.1, 12), stoneMat);
+      tower.position.set(side, 2.05, 0);
       tower.castShadow = true;
       castle.add(tower);
 
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.5, 10), blueRoofMat);
-      roof.position.set(side, 4.5, 0);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.18, 1.65, 12), blueRoofMat);
+      roof.position.set(side, 4.88, 0);
       castle.add(roof);
 
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.22, 10), darkStoneMat);
-      band.position.set(side, 3.4, 0);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.24, 12), goldMat);
+      band.position.set(side, 3.7, 0);
       castle.add(band);
+
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.0, 6), goldMat);
+      mast.position.set(side, 6.0, 0);
+      castle.add(mast);
+
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.42), flagMat);
+      flag.position.set(side + 0.42, 6.22, 0);
+      castle.add(flag);
+      this.flags.push(flag);
     }
 
     castle.position.set(LANE_X, -1.65, CASTLE_Z);
@@ -465,8 +627,8 @@ export class King3DEngine {
     const cTex = new THREE.CanvasTexture(cCanvas);
     cTex.colorSpace = THREE.SRGBColorSpace;
     const cSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: cTex, transparent: true }));
-    cSprite.position.set(LANE_X, 3.8, CASTLE_Z);
-    cSprite.scale.set(3.4, 1.05, 1);
+    cSprite.position.set(LANE_X, 4.3, CASTLE_Z);
+    cSprite.scale.set(3.5, 1.1, 1);
     this.scene.add(cSprite);
     this.castleBadge = { sprite: cSprite, canvas: cCanvas, texture: cTex };
   }
@@ -474,167 +636,233 @@ export class King3DEngine {
   private buildMountedKing(): THREE.Group {
     const group = new THREE.Group();
 
-    // Subtle ground attack-range ring around King
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 1.12, 32),
+      new THREE.RingGeometry(0.98, 1.18, 32),
       new THREE.MeshBasicMaterial({
         color: 0x38bdf8,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.72,
       })
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.06;
+    ring.position.y = 0.07;
     group.add(ring);
     this.kingRangeRing = ring;
 
-    // White armored warhorse
-    const horseMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 });
+    const horseMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    const maneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
-      metalness: 0.7,
-      roughness: 0.25,
+      metalness: 0.75,
+      roughness: 0.22,
     });
-    const capeMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55 });
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.5 });
+    const capeColor =
+      this.config.doctrine === "dragon"
+        ? 0xdc2626
+        : this.config.doctrine === "frost"
+        ? 0x06b6d4
+        : 0x2563eb;
+    const capeMat = new THREE.MeshStandardMaterial({ color: capeColor, roughness: 0.45 });
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.4,
+      metalness: 0.6,
+    });
 
-    const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.62, 1.35), horseMat);
-    horseBody.position.y = 0.78;
+    const horseBody = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.64, 1.4), horseMat);
+    horseBody.position.y = 0.8;
     horseBody.castShadow = true;
     group.add(horseBody);
 
-    const horseNeck = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.65, 0.42), horseMat);
-    horseNeck.position.set(0, 1.18, 0.58);
+    // Golden barding blanket
+    const barding = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.36, 0.82), capeMat);
+    barding.position.set(0, 0.84, -0.05);
+    group.add(barding);
+
+    const horseNeck = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.68, 0.44), horseMat);
+    horseNeck.position.set(0, 1.2, 0.6);
     horseNeck.rotation.x = 0.35;
     group.add(horseNeck);
 
-    const horseHead = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.58), goldMat);
-    horseHead.position.set(0, 1.42, 0.85);
+    const horseHead = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.6), goldMat);
+    horseHead.position.set(0, 1.44, 0.88);
     group.add(horseHead);
 
-    // 4 Animated Horse Legs
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.52, 0.22), maneMat);
+    tail.position.set(0, 0.74, -0.78);
+    tail.rotation.x = 0.35;
+    group.add(tail);
+
     this.kingHorseLegs = [];
     const legOffsets: [number, number][] = [
-      [-0.22, 0.45],
-      [0.22, 0.45],
-      [-0.22, -0.45],
-      [0.22, -0.45],
+      [-0.24, 0.48],
+      [0.24, 0.48],
+      [-0.24, -0.48],
+      [0.24, -0.48],
     ];
     for (const [lx, lz] of legOffsets) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.18), horseMat);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.58, 0.18), horseMat);
       leg.position.set(lx, 0.32, lz);
       group.add(leg);
       this.kingHorseLegs.push(leg);
     }
 
-    // Saddle
-    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.58), goldMat);
-    saddle.position.set(0, 1.12, -0.02);
+    const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.15, 0.6), goldMat);
+    saddle.position.set(0, 1.15, -0.02);
     group.add(saddle);
 
-    // King Torso
-    const kingTorso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.65, 0.44), armorMat);
-    kingTorso.position.set(0, 1.48, -0.05);
+    const kingTorso = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.66, 0.46), armorMat);
+    kingTorso.position.set(0, 1.52, -0.05);
     kingTorso.castShadow = true;
     group.add(kingTorso);
 
-    // Flowing Royal Blue Cape
-    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.1), capeMat);
-    cape.position.set(0, 1.38, -0.36);
-    cape.rotation.x = 0.32;
+    // Golden shoulder pauldrons
+    for (const sx of [-0.34, 0.34]) {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), goldMat);
+      pauldron.position.set(sx, 1.72, -0.04);
+      group.add(pauldron);
+    }
+
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.1), capeMat);
+    cape.position.set(0, 1.4, -0.38);
+    cape.rotation.x = 0.34;
     group.add(cape);
     this.kingCape = cape;
 
-    // King Head & Golden Crown
     const head = new THREE.Mesh(
       new THREE.SphereGeometry(0.26, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 })
+      new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.68 })
     );
-    head.position.set(0, 1.98, -0.02);
+    head.position.set(0, 2.02, -0.02);
     group.add(head);
 
-    const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.22, 8), goldMat);
-    crownBase.position.set(0, 2.24, -0.02);
+    const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.23, 0.24, 8), goldMat);
+    crownBase.position.set(0, 2.28, -0.02);
     group.add(crownBase);
 
-    // Royal Glowing Bow
+    const bowColor =
+      this.config.doctrine === "dragon"
+        ? 0xf97316
+        : this.config.doctrine === "frost"
+        ? 0x67e8f9
+        : 0x38bdf8;
     const bow = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.06, 6, 12, Math.PI),
+      new THREE.TorusGeometry(0.38, 0.065, 8, 14, Math.PI),
       new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.6,
+        color: bowColor,
+        emissive: bowColor,
+        emissiveIntensity: 0.65,
       })
     );
-    bow.position.set(0.38, 1.56, 0.25);
+    bow.position.set(0.4, 1.58, 0.28);
     bow.rotation.y = Math.PI / 2;
     group.add(bow);
+    this.kingBow = bow;
 
     return group;
   }
 
-  private createBallistaModel(level: number, kind: TowerKind): { root: THREE.Group; head: THREE.Group } {
+  private createTowerModel(level: number, kind: TowerKind): { root: THREE.Group; head: THREE.Group } {
     const root = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
-    const trimColor = level >= 3 ? 0xfacc15 : level === 2 ? 0x38bdf8 : 0x2563eb;
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.84 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
+    const trimColor =
+      kind === "frost"
+        ? 0x38bdf8
+        : level >= 3
+        ? 0xfacc15
+        : level === 2
+        ? 0x38bdf8
+        : 0x2563eb;
     const accentMat = new THREE.MeshStandardMaterial({
       color: trimColor,
-      metalness: level >= 3 ? 0.65 : 0.25,
-      roughness: 0.35,
+      metalness: level >= 3 ? 0.68 : 0.3,
+      roughness: 0.3,
     });
 
-    // 4 Wooden Tower Legs
-    for (const sx of [-0.52, 0.52]) {
-      for (const sz of [-0.52, 0.52]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 1.65, 6), woodMat);
-        leg.position.set(sx, 0.82, sz);
+    const head = new THREE.Group();
+
+    if (kind === "frost") {
+      // Crystalline Frost Spire Tower!
+      const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 1.5, 8), stoneMat);
+      pedestal.position.y = 0.75;
+      pedestal.castShadow = true;
+      root.add(pedestal);
+
+      const iceRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.76, 0.08, 8, 20),
+        new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
+      );
+      iceRing.rotation.x = Math.PI / 2;
+      iceRing.position.y = 1.55;
+      root.add(iceRing);
+
+      head.position.y = 2.25;
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.55 + level * 0.08, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x7dd3fc,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.75,
+          roughness: 0.15,
+          metalness: 0.3,
+        })
+      );
+      crystal.scale.set(0.85, 1.45, 0.85);
+      crystal.castShadow = true;
+      head.add(crystal);
+      root.add(head);
+      return { root, head };
+    }
+
+    // 4 Wooden Tower Legs + cross-bracing
+    for (const sx of [-0.54, 0.54]) {
+      for (const sz of [-0.54, 0.54]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 1.7, 6), woodMat);
+        leg.position.set(sx, 0.85, sz);
         leg.castShadow = true;
         root.add(leg);
       }
     }
 
-    // Wooden Platform
-    const platform = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.2, 1.38), woodMat);
-    platform.position.y = 1.68;
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.22, 1.44), woodMat);
+    platform.position.y = 1.72;
     platform.castShadow = true;
     root.add(platform);
 
-    // Rotating Turret Head
-    const head = new THREE.Group();
-    head.position.y = 1.92;
+    head.position.y = 1.98;
 
     if (kind === "mortar") {
       const barrel = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.36, 0.46, 1.15, 12),
-        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 })
+        new THREE.CylinderGeometry(0.38, 0.48, 1.25, 12),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.28 })
       );
-      barrel.rotation.x = Math.PI * 0.34;
-      barrel.position.set(0, 0.32, 0.2);
+      barrel.rotation.x = Math.PI * 0.32;
+      barrel.position.set(0, 0.36, 0.18);
       head.add(barrel);
 
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.07, 8, 16), accentMat);
-      band.rotation.x = Math.PI * 0.34;
-      band.position.set(0, 0.52, 0.35);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.08, 8, 16), accentMat);
+      band.rotation.x = Math.PI * 0.32;
+      band.position.set(0, 0.56, 0.34);
       head.add(band);
     } else {
-      // Crossbow stock + curved bow arms + royal blue/gold shield plate
-      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 1.35), woodMat);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, 1.42), woodMat);
       head.add(stock);
 
-      const bowArm = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.16, 0.22), woodMat);
-      bowArm.position.set(0, 0.04, 0.42);
+      const bowArm = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.16, 0.24), woodMat);
+      bowArm.position.set(0, 0.04, 0.44);
       head.add(bowArm);
 
-      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.55), accentMat);
-      shield.position.set(0, 0.18, 0.12);
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.34, 0.58), accentMat);
+      shield.position.set(0, 0.2, 0.12);
       head.add(shield);
 
       const bolt = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.12, 1.1),
+        new THREE.BoxGeometry(0.12, 0.12, 1.15),
         new THREE.MeshBasicMaterial({ color: level >= 3 ? 0xfb923c : 0xbae6fd })
       );
-      bolt.position.set(0, 0.16, 0.45);
+      bolt.position.set(0, 0.18, 0.48);
       head.add(bolt);
 
       if (level >= 2) {
@@ -659,36 +887,45 @@ export class King3DEngine {
     }
     this.pads = [];
 
-    for (const e of this.enemies) {
-      this.scene.remove(e.group);
-    }
+    for (const e of this.enemies) this.scene.remove(e.group);
     this.enemies = [];
 
-    for (const a of this.arrows) {
-      this.scene.remove(a.mesh);
-    }
-    this.arrows = [];
+    for (const a of this.projectiles) this.scene.remove(a.mesh);
+    this.projectiles = [];
 
-    for (const c of this.coins) {
-      this.scene.remove(c.mesh);
-    }
+    for (const c of this.coins) this.scene.remove(c.mesh);
     this.coins = [];
   }
 
   private buildPadsForLevel(lvl: number): void {
-    const costScale = 1 + (lvl - 1) * 0.18;
+    const costScale = 1 + (lvl - 1) * 0.17;
     const padDefs: { x: number; z: number; baseCost: number; kind: TowerKind }[] = [
-      { x: 0.65, z: -1.6, baseCost: Math.round(35 * costScale), kind: "ballista" },
-      { x: 0.65, z: 3.4, baseCost: Math.round(50 * costScale), kind: "ballista" },
-      { x: 0.65, z: -6.4, baseCost: Math.round(70 * costScale), kind: "ballista" },
-      { x: -2.4, z: 4.2, baseCost: Math.round(85 * costScale), kind: "mortar" },
-      { x: 0.65, z: 7.4, baseCost: Math.round(100 * costScale), kind: "ballista" },
+      { x: 0.65, z: -2.0, baseCost: Math.round(35 * costScale), kind: "ballista" },
+      { x: 0.65, z: 3.0, baseCost: Math.round(55 * costScale), kind: "frost" },
+      { x: 0.65, z: -6.8, baseCost: Math.round(70 * costScale), kind: "ballista" },
+      { x: -2.35, z: 4.2, baseCost: Math.round(85 * costScale), kind: "mortar" },
+      { x: 0.65, z: 7.4, baseCost: Math.round(95 * costScale), kind: "ballista" },
     ];
 
     padDefs.forEach((def, idx) => {
-      const padTex = createDashedPadTexture(String(def.baseCost), this.runGold >= def.baseCost, false);
+      const padCanvas = document.createElement("canvas");
+      padCanvas.width = 256;
+      padCanvas.height = 256;
+      const kindLabel =
+        def.kind === "frost" ? "BUZ" : def.kind === "mortar" ? "ALEV" : "BALİSTA";
+      drawDashedPadCanvas(
+        padCanvas,
+        String(def.baseCost),
+        kindLabel,
+        this.runGold >= def.baseCost,
+        false,
+        def.kind
+      );
+      const padTex = new THREE.CanvasTexture(padCanvas);
+      padTex.colorSpace = THREE.SRGBColorSpace;
+
       const padMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.15, 2.15),
+        new THREE.PlaneGeometry(2.2, 2.2),
         new THREE.MeshBasicMaterial({ map: padTex, transparent: true })
       );
       padMesh.rotation.x = -Math.PI / 2;
@@ -696,16 +933,16 @@ export class King3DEngine {
       this.scene.add(padMesh);
 
       const ringMesh = new THREE.Mesh(
-        new THREE.RingGeometry(0.95, 1.2, 28),
+        new THREE.RingGeometry(0.95, 1.24, 28),
         new THREE.MeshBasicMaterial({
-          color: 0x34d399,
+          color: def.kind === "frost" ? 0x38bdf8 : 0x34d399,
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0,
         })
       );
       ringMesh.rotation.x = -Math.PI / 2;
-      ringMesh.position.set(def.x, 0.11, def.z);
+      ringMesh.position.set(def.x, 0.12, def.z);
       this.scene.add(ringMesh);
 
       const towerGroup = new THREE.Group();
@@ -719,8 +956,8 @@ export class King3DEngine {
       const bTex = new THREE.CanvasTexture(bCanvas);
       bTex.colorSpace = THREE.SRGBColorSpace;
       const bSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: bTex, transparent: true }));
-      bSprite.position.set(def.x, 3.1, def.z);
-      bSprite.scale.set(2.4, 0.68, 1);
+      bSprite.position.set(def.x, 3.25, def.z);
+      bSprite.scale.set(2.45, 0.7, 1);
       bSprite.visible = false;
       this.scene.add(bSprite);
 
@@ -756,25 +993,31 @@ export class King3DEngine {
     for (const pad of this.pads) {
       const nextCost = this.getPadNextCost(pad);
       const affordable = pad.level < pad.maxLevel && this.runGold >= nextCost;
+      const kindLabel =
+        pad.kind === "frost" ? "BUZ" : pad.kind === "mortar" ? "ALEV" : "BALİSTA";
       const mat = pad.padMesh.material as THREE.MeshBasicMaterial;
       if (mat.map instanceof THREE.CanvasTexture) {
         const img = mat.map.image as HTMLCanvasElement;
-        drawDashedPadCanvas(img, String(nextCost), affordable, pad.level > 0);
+        drawDashedPadCanvas(img, String(nextCost), kindLabel, affordable, pad.level > 0, pad.kind);
         mat.map.needsUpdate = true;
       }
 
       if (pad.level > 0) {
         pad.badgeSprite.visible = this.phase !== "ready";
+        const name =
+          pad.kind === "frost" ? "BUZ" : pad.kind === "mortar" ? "ALEV" : "BALİSTA";
         const label =
           pad.level >= pad.maxLevel
-            ? pad.kind === "mortar"
-              ? "ALEV TOPU MAKS"
-              : "BALİSTA MAKS"
-            : `Sv.${pad.level} • +${nextCost}🪙`;
+            ? `${name} MAKS`
+            : `${name} Sv.${pad.level} • ${nextCost}🪙`;
         drawBadgeCanvas(
           pad.badgeCanvas,
           label,
-          pad.level >= pad.maxLevel ? "#ca8a04" : affordable ? "#059669" : "#334155",
+          pad.level >= pad.maxLevel
+            ? "#ca8a04"
+            : affordable
+            ? "#059669"
+            : "#334155",
           "#ffffff"
         );
         pad.badgeTex.needsUpdate = true;
@@ -790,42 +1033,58 @@ export class King3DEngine {
     pad.level += 1;
     pad.buildProgress = 0;
 
-    // Rebuild 3D tower mesh for new tier
     while (pad.towerGroup.children.length > 0) {
       pad.towerGroup.remove(pad.towerGroup.children[0]);
     }
-    const { root, head } = this.createBallistaModel(pad.level, pad.kind);
+    const { root, head } = this.createTowerModel(pad.level, pad.kind);
     pad.towerGroup.add(root);
     pad.towerGroup.visible = true;
     pad.turretHead = head;
 
     soundEngine.playUpgrade();
-    this.particles.spawnBurst(pad.x, 1.4, pad.z, pad.level >= 3 ? 0xfacc15 : 0x38bdf8, 18, 7);
+    const burstCol =
+      pad.kind === "frost" ? 0x67e8f9 : pad.level >= 3 ? 0xfacc15 : 0x38bdf8;
+    this.particles.spawnBurst(pad.x, 1.5, pad.z, burstCol, 20, 7.5);
 
     if (pad.kind === "mortar") {
-      // Mortar bastion also fortifies Castle Gate HP!
       const heal = Math.round(this.castleMaxHp * 0.25);
       this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
       this.updateCastleBadge();
-      this.particles.spawnPopup(pad.x, 3.2, pad.z, `ALEV TOPU Sv.${pad.level}! +${heal} KALE`, "#fb923c", 1.1);
+      this.particles.spawnPopup(
+        pad.x,
+        3.4,
+        pad.z,
+        `ALEV TOPU Sv.${pad.level}! +${heal} KALE`,
+        "#fb923c",
+        1.15
+      );
+    } else if (pad.kind === "frost") {
+      this.particles.spawnPopup(
+        pad.x,
+        3.4,
+        pad.z,
+        `BUZ KULESİ Sv.${pad.level}!`,
+        "#67e8f9",
+        1.15
+      );
     } else {
       this.particles.spawnPopup(
         pad.x,
-        3.2,
+        3.4,
         pad.z,
         pad.level === 1 ? "BALİSTA KURULDU!" : `BALİSTA Sv.${pad.level}!`,
         "#fde047",
-        1.1
+        1.15
       );
     }
 
-    this.score += 120 * pad.level;
+    this.score += 135 * pad.level;
     this.refreshPadVisuals();
   }
 
   private buildWaveQueue(wave: number, lvl: number): EnemyKind[] {
     const q: EnemyKind[] = [];
-    const baseCount = Math.min(18, 5 + wave * 2 + Math.floor(lvl * 0.9));
+    const baseCount = Math.min(20, 5 + wave * 2 + Math.floor(lvl * 0.95));
 
     for (let i = 0; i < baseCount; i++) {
       if (lvl >= 2 && wave >= 2 && i % 4 === 3) {
@@ -845,97 +1104,145 @@ export class King3DEngine {
 
   private spawnEnemy(kind: EnemyKind): void {
     const lvl = this.config.levelNumber;
-    const waveMult = 1 + (this.currentWave - 1) * 0.22;
-    const baseHp = Math.round((20 + lvl * 12 + Math.pow(lvl, 1.38) * 5) * waveMult);
-    const baseSpeed = Math.min(4.5, 2.0 + (lvl - 1) * 0.14 + (this.currentWave - 1) * 0.12);
+    const waveMult = 1 + (this.currentWave - 1) * 0.24;
+    const baseHp = Math.round((22 + lvl * 13 + Math.pow(lvl, 1.4) * 5.5) * waveMult);
+    const baseSpeed = Math.min(4.6, 2.0 + (lvl - 1) * 0.14 + (this.currentWave - 1) * 0.12);
 
     const group = new THREE.Group();
     let hp = baseHp;
     let speed = baseSpeed;
     let damageToCastle = 12 + lvl * 2;
-    let coinDrop = Math.round(10 + lvl * 2.5);
-    let scoreValue = 45 + lvl * 10;
+    let coinDrop = Math.round(11 + lvl * 2.8);
+    let scoreValue = 50 + lvl * 12;
     let radius = 1.05;
+    let propellers: THREE.Mesh[] | undefined;
+    let legs: THREE.Mesh[] | undefined;
 
     if (kind === "balloon" || kind === "armored" || kind === "boss") {
-      const scale = kind === "boss" ? 1.72 : kind === "armored" ? 1.24 : 1.0;
+      const scale = kind === "boss" ? 1.75 : kind === "armored" ? 1.24 : 1.0;
       const bodyColor =
         kind === "boss" ? 0x991b1b : kind === "armored" ? 0x334155 : 0xef4444;
       const ribColor = kind === "boss" ? 0xfacc15 : 0xfef3c7;
 
       const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(0.95 * scale, 16, 12),
-        new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.45 })
+        new THREE.SphereGeometry(0.96 * scale, 18, 14),
+        new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.42, metalness: kind === "armored" ? 0.5 : 0.1 })
       );
-      sphere.position.y = 1.45 * scale;
+      sphere.position.y = 1.5 * scale;
       sphere.castShadow = true;
       group.add(sphere);
 
-      // Ribbed ropes matching Kingshot iconic red siege balloons!
-      const ribMat = new THREE.MeshStandardMaterial({ color: ribColor, roughness: 0.6 });
-      for (let r = 0; r < 3; r++) {
-        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.96 * scale, 0.055 * scale, 6, 20), ribMat);
-        rib.position.y = 1.45 * scale;
-        rib.rotation.y = (r * Math.PI) / 3;
+      const ribMat = new THREE.MeshStandardMaterial({ color: ribColor, roughness: 0.55 });
+      for (let r = 0; r < 4; r++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.97 * scale, 0.055 * scale, 6, 22), ribMat);
+        rib.position.y = 1.5 * scale;
+        rib.rotation.y = (r * Math.PI) / 4;
         group.add(rib);
       }
 
-      // Top cap medallion
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * scale, 0.38 * scale, 0.14 * scale, 12), ribMat);
-      cap.position.y = 2.42 * scale;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * scale, 0.38 * scale, 0.16 * scale, 12), ribMat);
+      cap.position.y = 2.48 * scale;
       group.add(cap);
 
-      // Hanging wooden basket
+      const burner = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18 * scale, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfb923c })
+      );
+      burner.position.y = 0.68 * scale;
+      group.add(burner);
+
       const basket = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55 * scale, 0.45 * scale, 0.55 * scale),
+        new THREE.BoxGeometry(0.56 * scale, 0.46 * scale, 0.56 * scale),
         new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
       );
       basket.position.y = 0.35 * scale;
       group.add(basket);
 
-      if (kind === "armored") {
-        hp = Math.round(baseHp * 2.15);
+      if (kind === "boss") {
+        propellers = [];
+        for (const sx of [-1.75, 1.75]) {
+          const prop = new THREE.Mesh(
+            new THREE.BoxGeometry(0.18, 1.15, 0.22),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.25 })
+          );
+          prop.position.set(sx, 1.5 * scale, 0);
+          group.add(prop);
+          propellers.push(prop);
+        }
+        hp = Math.round(baseHp * 5.4 + lvl * 45);
+        speed = baseSpeed * 0.6;
+        damageToCastle = Math.round(this.castleMaxHp * 0.42);
+        coinDrop = Math.round(coinDrop * 4.2);
+        scoreValue = 480 + lvl * 90;
+        radius = 1.8;
+      } else if (kind === "armored") {
+        hp = Math.round(baseHp * 2.2);
         speed = baseSpeed * 0.78;
         damageToCastle = Math.round(damageToCastle * 1.6);
-        coinDrop = Math.round(coinDrop * 1.8);
+        coinDrop = Math.round(coinDrop * 1.85);
         scoreValue = Math.round(scoreValue * 2.0);
         radius = 1.25;
-      } else if (kind === "boss") {
-        hp = Math.round(baseHp * 5.2 + lvl * 40);
-        speed = baseSpeed * 0.62;
-        damageToCastle = Math.round(this.castleMaxHp * 0.45);
-        coinDrop = Math.round(coinDrop * 4.0);
-        scoreValue = 450 + lvl * 80;
-        radius = 1.75;
       }
     } else {
-      // Fast Red Raider
       const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.36, 0.65, 6, 10),
-        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 })
+        new THREE.CapsuleGeometry(0.36, 0.62, 6, 10),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
       );
-      body.position.y = 0.7;
+      body.position.y = 0.78;
       body.castShadow = true;
       group.add(body);
 
+      const shield = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.58, 0.52),
+        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.35 })
+      );
+      shield.position.set(-0.38, 0.8, 0.15);
+      group.add(shield);
+
       const helmet = new THREE.Mesh(
         new THREE.SphereGeometry(0.34, 10, 8),
-        new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.5, roughness: 0.35 })
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.55, roughness: 0.3 })
       );
-      helmet.position.y = 1.32;
+      helmet.position.y = 1.38;
       group.add(helmet);
 
-      hp = Math.round(baseHp * 0.72);
-      speed = baseSpeed * 1.42;
+      legs = [];
+      for (const lx of [-0.16, 0.16]) {
+        const leg = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.42, 0.18),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b })
+        );
+        leg.position.set(lx, 0.22, 0);
+        group.add(leg);
+        legs.push(leg);
+      }
+
+      hp = Math.round(baseHp * 0.74);
+      speed = baseSpeed * 1.44;
       damageToCastle = Math.round(damageToCastle * 0.8);
-      coinDrop = Math.round(coinDrop * 0.9);
-      radius = 0.72;
+      coinDrop = Math.round(coinDrop * 0.92);
+      radius = 0.74;
     }
 
-    // Floating 3D HP Bar above enemy
-    const hpY = kind === "boss" ? 4.4 : kind === "raider" ? 2.1 : 3.0;
+    // Frost Slow Ring Aura (visible when chilled by Frost Tower or Frost King!)
+    const frostAura = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.85, radius * 1.15, 22),
+      new THREE.MeshBasicMaterial({
+        color: 0x67e8f9,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75,
+      })
+    );
+    frostAura.rotation.x = -Math.PI / 2;
+    frostAura.position.y = 0.14;
+    frostAura.visible = false;
+    group.add(frostAura);
+
+    // Floating 3D HP Bar
+    const hpY = kind === "boss" ? 4.65 : kind === "raider" ? 2.15 : 3.15;
     const hpBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(kind === "boss" ? 2.4 : 1.3, 0.22),
+      new THREE.PlaneGeometry(kind === "boss" ? 2.5 : 1.35, 0.24),
       new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
     );
     hpBg.position.set(0, hpY, 0);
@@ -943,7 +1250,7 @@ export class King3DEngine {
     group.add(hpBg);
 
     const hpFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(kind === "boss" ? 2.3 : 1.22, 0.15),
+      new THREE.PlaneGeometry(kind === "boss" ? 2.4 : 1.26, 0.16),
       new THREE.MeshBasicMaterial({
         color: kind === "boss" ? 0xfacc15 : 0xef4444,
         side: THREE.DoubleSide,
@@ -953,7 +1260,7 @@ export class King3DEngine {
     hpFill.rotation.x = -0.65;
     group.add(hpFill);
 
-    const laneJitter = (Math.random() - 0.5) * 1.65;
+    const laneJitter = (Math.random() - 0.5) * 1.7;
     const ex = LANE_X + laneJitter;
     const ez = LANE_START_Z;
     group.position.set(ex, -1.65, ez);
@@ -973,29 +1280,35 @@ export class King3DEngine {
       radius,
       bobPhase: Math.random() * Math.PI * 2,
       hitFlash: 0,
+      slowTimer: 0,
       group,
       hpFill,
+      frostAura,
+      propellers,
+      legs,
     });
   }
 
   private spawnGoldDrops(fromX: number, fromZ: number, totalValue: number): void {
-    const pieces = Math.min(6, Math.max(2, Math.round(totalValue / 5)));
-    const perCoin = Math.max(2, Math.round(totalValue / pieces));
+    const mult = this.config.doctrine === "dragon" ? 1.25 : 1.0;
+    const scaledTotal = Math.round(totalValue * mult);
+    const pieces = Math.min(6, Math.max(2, Math.round(scaledTotal / 5)));
+    const perCoin = Math.max(2, Math.round(scaledTotal / pieces));
+
     for (let i = 0; i < pieces; i++) {
-      // Scatter coins toward the plateau edge so the King can easily sweep & collect them!
-      const targetX = Math.max(-2.6, Math.min(1.5, 0.6 - Math.random() * 2.4));
+      const targetX = Math.max(-2.6, Math.min(1.5, 0.65 - Math.random() * 2.5));
       const targetZ = Math.max(-8.5, Math.min(8.5, fromZ + (Math.random() - 0.5) * 3.2));
       const mesh = new THREE.Mesh(this.coinGeom, this.coinMat);
-      mesh.position.set(fromX, 0.8, fromZ);
+      mesh.position.set(fromX, 0.85, fromZ);
       mesh.rotation.x = Math.PI / 2;
       this.scene.add(mesh);
 
       this.coins.push({
         x: fromX,
-        y: 0.8,
+        y: 0.85,
         z: fromZ,
         vx: (targetX - fromX) * 2.1,
-        vy: 5.5 + Math.random() * 2.5,
+        vy: 5.8 + Math.random() * 2.4,
         vz: (targetZ - fromZ) * 2.1,
         value: perCoin,
         age: 0,
@@ -1004,72 +1317,127 @@ export class King3DEngine {
     }
   }
 
-  private fireArrow(
+  private fireProjectile(
     fromX: number,
     fromY: number,
     fromZ: number,
     target: DefenseEnemy,
     damage: number,
-    isFlame: boolean,
+    kind: "arrow" | "frost" | "flame" | "mortar",
     splashRadius: number
   ): void {
+    const leadZ = target.z + target.speed * (kind === "mortar" ? 0.42 : 0.14);
     const dx = target.x - fromX;
-    const dy = (target.kind === "raider" ? -0.8 : -0.1) - fromY;
-    const dz = target.z + target.speed * 0.14 - fromZ;
-    const dist = Math.max(0.1, Math.hypot(dx, dy, dz));
-    const speed = isFlame ? 22 : 28;
+    const dz = leadZ - fromZ;
+    const horizDist = Math.max(0.1, Math.hypot(dx, dz));
 
-    const mesh = new THREE.Mesh(
-      this.arrowGeom,
-      isFlame ? this.arrowFlameMat : this.arrowBlueMat
-    );
+    let vx: number;
+    let vy: number;
+    let vz: number;
+    let gravity = 0;
+
+    if (kind === "mortar") {
+      const flightTime = Math.max(0.45, Math.min(0.85, horizDist / 14));
+      gravity = 24;
+      vx = dx / flightTime;
+      vz = dz / flightTime;
+      vy = (0 - fromY + 0.5 * gravity * flightTime * flightTime) / flightTime;
+    } else {
+      const dy = (target.kind === "raider" ? -0.75 : -0.1) - fromY;
+      const dist = Math.max(0.1, Math.hypot(dx, dy, dz));
+      const speed = kind === "frost" ? 24 : kind === "flame" ? 25 : 30;
+      vx = (dx / dist) * speed;
+      vy = (dy / dist) * speed;
+      vz = (dz / dist) * speed;
+    }
+
+    const geom =
+      kind === "mortar"
+        ? this.mortarGeom
+        : kind === "frost"
+        ? this.frostGeom
+        : this.arrowGeom;
+    const mat =
+      kind === "mortar"
+        ? this.mortarMat
+        : kind === "frost"
+        ? this.arrowFrostMat
+        : kind === "flame"
+        ? this.arrowFlameMat
+        : this.arrowBlueMat;
+
+    const mesh = new THREE.Mesh(geom, mat);
     mesh.position.set(fromX, fromY, fromZ);
-    mesh.lookAt(target.x, 0, target.z);
-    if (isFlame) mesh.scale.set(1.6, 1.6, 1.3);
+    mesh.lookAt(target.x, 0, leadZ);
+    if (kind === "flame") mesh.scale.set(1.5, 1.5, 1.3);
     this.scene.add(mesh);
 
-    this.arrows.push({
+    this.projectiles.push({
       x: fromX,
       y: fromY,
       z: fromZ,
-      vx: (dx / dist) * speed,
-      vy: (dy / dist) * speed,
-      vz: (dz / dist) * speed,
+      vx,
+      vy,
+      vz,
+      gravity,
       damage,
       splashRadius,
-      isFlame,
-      life: 1.4,
+      kind,
+      life: 1.8,
       mesh,
     });
   }
 
-  private damageEnemy(enemy: DefenseEnemy, dmg: number, hitX: number, hitZ: number): void {
+  private damageEnemy(
+    enemy: DefenseEnemy,
+    rawDmg: number,
+    hitX: number,
+    hitZ: number,
+    applyFrost = false
+  ): void {
     if (enemy.hp <= 0) return;
+
+    const isCrit = Math.random() < 0.16;
+    const dmg = Math.round(rawDmg * (isCrit ? 1.65 : 1));
     enemy.hp = Math.max(0, enemy.hp - dmg);
     enemy.hitFlash = 0.12;
+    if (applyFrost) {
+      enemy.slowTimer = Math.max(enemy.slowTimer, 2.6);
+      enemy.frostAura.visible = true;
+    }
+
     const pct = Math.max(0.01, enemy.hp / enemy.maxHp);
     enemy.hpFill.scale.x = pct;
 
-    // Bright cyan starburst hit effect (like the Kingshot screenshot!)
-    this.particles.spawnBurst(hitX, 0.3, hitZ, 0x38bdf8, 5, 6);
+    this.particles.spawnBurst(
+      hitX,
+      0.35,
+      hitZ,
+      applyFrost ? 0x67e8f9 : isCrit ? 0xfacc15 : 0x38bdf8,
+      isCrit ? 8 : 5,
+      6.5
+    );
+    if (isCrit && enemy.hp > 0) {
+      this.particles.spawnPopup(hitX, 2.2, hitZ, `KRİTİK -${dmg}!`, "#fde047", 0.82);
+    }
 
     if (enemy.hp <= 0) {
       this.enemiesDefeated += 1;
       this.score += enemy.scoreValue;
-      this.ultiCharge = Math.min(100, this.ultiCharge + (enemy.kind === "boss" ? 30 : 6));
+      this.ultiCharge = Math.min(100, this.ultiCharge + (enemy.kind === "boss" ? 32 : 6));
       soundEngine.playClashPop();
       this.particles.spawnBurst(
         enemy.x,
-        0.5,
+        0.55,
         enemy.z,
         enemy.kind === "boss" ? 0xfacc15 : 0xef4444,
-        enemy.kind === "boss" ? 26 : 12,
-        8
+        enemy.kind === "boss" ? 30 : 12,
+        8.5
       );
       if (enemy.kind === "boss") {
         soundEngine.playExplosion();
-        this.triggerShake(0.45, 0.35);
-        this.particles.spawnPopup(enemy.x, 2.8, enemy.z, "KUŞATMA BOSS'U YIKILDI!", "#fde047", 1.3);
+        this.triggerShake(0.48, 0.38);
+        this.particles.spawnPopup(enemy.x, 3.0, enemy.z, "KUŞATMA BOSS'U YIKILDI!", "#fde047", 1.35);
       }
       this.spawnGoldDrops(enemy.x, enemy.z, enemy.coinDrop);
       this.scene.remove(enemy.group);
@@ -1091,6 +1459,11 @@ export class King3DEngine {
     this.clearDynamicEntities();
     this.particles.clear();
 
+    // Rebuild King mesh if doctrine changed
+    this.scene.remove(this.kingGroup);
+    this.kingGroup = this.buildMountedKing();
+    this.scene.add(this.kingGroup);
+
     const lvl = Math.max(1, config.levelNumber);
     this.phase = "ready";
     this.runGold = config.startingGold;
@@ -1100,7 +1473,7 @@ export class King3DEngine {
     this.hitVignetteTimer = 0;
     this.shakeTime = 0;
 
-    this.castleMaxHp = Math.round(100 + (lvl - 1) * 25);
+    this.castleMaxHp = Math.round(120 + (lvl - 1) * 28 + config.castleBonusHp);
     this.castleHp = this.castleMaxHp;
     this.updateCastleBadge();
     this.castleBadge.sprite.visible = false;
@@ -1109,7 +1482,6 @@ export class King3DEngine {
     this.currentWave = 1;
     this.enemiesDefeated = 0;
 
-    // Precompute total enemies in level for accurate progress bar
     let total = 0;
     for (let w = 1; w <= this.totalWaves; w++) {
       total += this.buildWaveQueue(w, lvl).length;
@@ -1121,8 +1493,6 @@ export class King3DEngine {
 
     this.kingX = -1.8;
     this.kingZ = 1.2;
-    this.kingVx = 0;
-    this.kingVz = 0;
     this.kingGroup.position.set(this.kingX, 0, this.kingZ);
 
     this.buildPadsForLevel(lvl);
@@ -1149,7 +1519,7 @@ export class King3DEngine {
     this.phase = "running";
     this.castleBadge.sprite.visible = true;
     this.refreshPadVisuals();
-    this.particles.spawnPopup(this.kingX, 3.2, this.kingZ, "KULELERİ KUR & SAVUN!", "#fde047", 1.15);
+    this.particles.spawnPopup(this.kingX, 3.3, this.kingZ, "KULELERİ KUR & SAVUN!", "#fde047", 1.15);
     this.emitHud(true);
   }
 
@@ -1158,17 +1528,18 @@ export class King3DEngine {
     this.ultiCharge = 0;
     soundEngine.playExplosion();
     soundEngine.playPowerUp();
-    this.triggerShake(0.45, 0.35);
+    this.triggerShake(0.48, 0.36);
 
-    const ultiDmg = Math.round((45 + this.config.levelNumber * 18) * this.config.unitPower);
+    const ultiDmg = Math.round((50 + this.config.levelNumber * 20) * this.config.towerPower);
+    const frostUlti = this.config.doctrine === "frost";
     for (const enemy of this.enemies) {
       if (enemy.hp > 0) {
-        this.damageEnemy(enemy, ultiDmg, enemy.x, enemy.z);
+        this.damageEnemy(enemy, ultiDmg, enemy.x, enemy.z, frostUlti);
         this.particles.spawnExplosion(enemy.x, 0.8, enemy.z);
       }
     }
     this.enemies = this.enemies.filter((e) => e.hp > 0);
-    this.particles.spawnPopup(1.5, 4.2, 0, "KRALİYET OK YAĞMURU!", "#fde047", 1.35);
+    this.particles.spawnPopup(1.5, 4.3, 0, "KRALİYET OK YAĞMURU!", "#fde047", 1.35);
     this.emitHud(true);
     return true;
   }
@@ -1186,11 +1557,11 @@ export class King3DEngine {
     }
 
     const baseReward = won
-      ? Math.round(70 + lvl * 32 + Math.pow(lvl, 1.42) * 14)
-      : Math.round(22 + lvl * 10 + Math.pow(lvl, 1.25) * 3);
+      ? Math.round(75 + lvl * 34 + Math.pow(lvl, 1.44) * 15)
+      : Math.round(24 + lvl * 10 + Math.pow(lvl, 1.25) * 3);
     const totalCoinsEarned = Math.max(
-      15,
-      Math.round((baseReward + Math.round(this.totalGoldCollected * 0.4)) * this.config.incomeMultiplier)
+      18,
+      Math.round((baseReward + Math.round(this.totalGoldCollected * 0.42)) * this.config.incomeMultiplier)
     );
 
     const hpRatio = this.castleHp / Math.max(1, this.castleMaxHp);
@@ -1229,14 +1600,15 @@ export class King3DEngine {
       if (this.shakeTime === 0) this.shakeIntensity = 0;
     }
 
-    // Flicker torches
     for (let i = 0; i < this.torches.length; i++) {
-      const s = 0.9 + Math.sin(this.elapsedTime * 11 + i * 2) * 0.18;
-      this.torches[i].scale.setScalar(s);
+      const s = 0.88 + Math.sin(this.elapsedTime * 12 + i * 2) * 0.2;
+      this.torches[i].scale.set(s, s * 1.15, s);
+    }
+    for (let i = 0; i < this.flags.length; i++) {
+      this.flags[i].rotation.y = Math.sin(this.elapsedTime * 4.5 + i) * 0.22;
     }
 
     if (this.phase === "ready") {
-      // Smooth showcase orbit around the plateau & mounted King
       const angle = Math.sin(this.elapsedTime * 0.45) * 0.25;
       this.camera.position.set(-2.0 + Math.sin(angle) * 3.5, 22.5, 16.5);
       this.camera.lookAt(0.4, 0.2, 0.5);
@@ -1249,7 +1621,6 @@ export class King3DEngine {
       this.updateRunning(dt);
     }
 
-    // Smooth camera follow + screen shake
     const targetCamX = -2.0 + this.kingX * 0.28;
     const targetCamZ = 16.5 + this.kingZ * 0.32;
     this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 5);
@@ -1266,7 +1637,7 @@ export class King3DEngine {
   }
 
   private updateRunning(dt: number): void {
-    // 1. King Movement (Virtual Joystick + Keyboard)
+    // 1. King Movement
     let moveX = this.joyX;
     let moveZ = this.joyZ;
     if (this.keys.left) moveX -= 1;
@@ -1275,17 +1646,14 @@ export class King3DEngine {
     if (this.keys.down) moveZ += 1;
 
     const mag = Math.hypot(moveX, moveZ);
-    const kingSpeed = 7.6;
+    const kingSpeed = Math.min(10.2, 7.6 + (this.config.heroLevel - 1) * 0.22);
     if (mag > 0.08) {
       const nx = moveX / Math.max(1, mag);
       const nz = moveZ / Math.max(1, mag);
-      this.kingVx = nx * kingSpeed;
-      this.kingVz = nz * kingSpeed;
-      this.kingX = Math.max(PLATEAU_MIN_X, Math.min(PLATEAU_MAX_X, this.kingX + this.kingVx * dt));
-      this.kingZ = Math.max(PLATEAU_MIN_Z, Math.min(PLATEAU_MAX_Z, this.kingZ + this.kingVz * dt));
+      this.kingX = Math.max(PLATEAU_MIN_X, Math.min(PLATEAU_MAX_X, this.kingX + nx * kingSpeed * dt));
+      this.kingZ = Math.max(PLATEAU_MIN_Z, Math.min(PLATEAU_MAX_Z, this.kingZ + nz * kingSpeed * dt));
       this.kingFacing = Math.atan2(nx, nz);
 
-      // Gallop leg animation
       const g = this.elapsedTime * 15;
       this.kingHorseLegs[0].rotation.x = Math.sin(g) * 0.55;
       this.kingHorseLegs[1].rotation.x = Math.sin(g + Math.PI) * 0.55;
@@ -1294,10 +1662,13 @@ export class King3DEngine {
       this.kingGroup.position.y = Math.abs(Math.sin(g)) * 0.14;
       this.kingCape.rotation.x = 0.52 + Math.sin(g) * 0.12;
     } else {
-      this.kingVx = 0;
-      this.kingVz = 0;
       this.kingGroup.position.y *= 0.85;
-      this.kingCape.rotation.x = 0.32;
+      this.kingCape.rotation.x = 0.34;
+    }
+
+    if (this.kingBowRecoil > 0) {
+      this.kingBowRecoil = Math.max(0, this.kingBowRecoil - dt * 8);
+      this.kingBow.scale.setScalar(1 + this.kingBowRecoil * 0.25);
     }
 
     this.kingGroup.position.x = this.kingX;
@@ -1305,7 +1676,7 @@ export class King3DEngine {
     this.kingGroup.rotation.y = this.kingFacing;
     this.kingRangeRing.rotation.z = this.elapsedTime * 1.4;
 
-    // 2. Step-on-Pad Building & Upgrading
+    // 2. Step-on-Pad Build & Upgrade + Tower Firing
     let padVisualDirty = false;
     for (const pad of this.pads) {
       const dist = Math.hypot(this.kingX - pad.x, this.kingZ - pad.z);
@@ -1313,10 +1684,10 @@ export class King3DEngine {
       const canAfford = pad.level < pad.maxLevel && this.runGold >= nextCost;
 
       if (dist < 1.55 && canAfford) {
-        pad.buildProgress = Math.min(1, pad.buildProgress + dt * 2.1);
+        pad.buildProgress = Math.min(1, pad.buildProgress + dt * 2.2);
         const rMat = pad.ringMesh.material as THREE.MeshBasicMaterial;
-        rMat.opacity = 0.85;
-        pad.ringMesh.scale.setScalar(0.65 + pad.buildProgress * 0.5);
+        rMat.opacity = 0.88;
+        pad.ringMesh.scale.setScalar(0.65 + pad.buildProgress * 0.52);
         if (pad.buildProgress >= 1) {
           this.upgradePad(pad);
           padVisualDirty = true;
@@ -1327,72 +1698,96 @@ export class King3DEngine {
         rMat.opacity = pad.buildProgress * 0.7;
       }
 
-      // 3. Active Tower Auto-Targeting & Firing
       if (pad.level > 0) {
         pad.fireCooldown -= dt;
-        const range = pad.kind === "mortar" ? 13.5 : 10.5 + pad.level * 1.1;
+        if (pad.kind === "frost") {
+          pad.turretHead.rotation.y += dt * 2.6;
+          pad.turretHead.position.y = 2.25 + Math.sin(this.elapsedTime * 4) * 0.12;
+        }
+        const range = pad.kind === "mortar" ? 14.0 : pad.kind === "frost" ? 11.2 : 10.8 + pad.level * 1.1;
         const target = this.findClosestEnemy(pad.x, pad.z, range);
         if (target) {
-          pad.turretHead.rotation.y = Math.atan2(target.x - pad.x, target.z - pad.z);
+          if (pad.kind !== "frost") {
+            pad.turretHead.rotation.y = Math.atan2(target.x - pad.x, target.z - pad.z);
+          }
           if (pad.fireCooldown <= 0) {
-            const isFlame = pad.kind === "mortar" || pad.level >= 3;
-            const dmg =
-              (pad.kind === "mortar" ? 18 + pad.level * 12 : 9 + pad.level * 6) *
-              this.config.unitPower;
-            const splash = pad.kind === "mortar" ? 2.4 : pad.level >= 3 ? 1.5 : 0;
-            this.fireArrow(pad.x, 2.0, pad.z, target, dmg, isFlame, splash);
-            if (pad.kind === "ballista" && pad.level === 2) {
-              this.fireArrow(pad.x, 2.15, pad.z + 0.25, target, dmg * 0.7, false, 0);
+            if (pad.kind === "frost") {
+              const dmg = (8 + pad.level * 5) * this.config.towerPower;
+              const splash = pad.level >= 2 ? 2.1 : 1.0;
+              this.fireProjectile(pad.x, 2.35, pad.z, target, dmg, "frost", splash);
+              pad.fireCooldown = Math.max(0.55, 1.05 - pad.level * 0.15);
+            } else if (pad.kind === "mortar") {
+              const dmg = (22 + pad.level * 14) * this.config.towerPower;
+              this.fireProjectile(pad.x, 2.35, pad.z, target, dmg, "mortar", 2.7 + pad.level * 0.35);
+              pad.fireCooldown = Math.max(0.8, 1.48 - pad.level * 0.2);
+            } else {
+              const isFlame = pad.level >= 3;
+              const dmg = (10 + pad.level * 7) * this.config.towerPower;
+              this.fireProjectile(pad.x, 2.05, pad.z, target, dmg, isFlame ? "flame" : "arrow", isFlame ? 1.5 : 0);
+              if (pad.level === 2) {
+                this.fireProjectile(pad.x, 2.18, pad.z + 0.28, target, dmg * 0.72, "arrow", 0);
+              }
+              pad.fireCooldown = Math.max(0.26, 0.7 - pad.level * 0.13);
             }
-            pad.fireCooldown =
-              pad.kind === "mortar"
-                ? Math.max(0.75, 1.45 - pad.level * 0.2)
-                : Math.max(0.28, 0.72 - pad.level * 0.13);
           }
         }
       }
     }
 
-    // 4. Mounted King Auto-Shooting at Nearest Threat
+    // 3. Mounted King Auto-Shooting (with Doctrine Perks!)
     this.kingFireCooldown -= dt;
-    const kingTarget = this.findClosestEnemy(this.kingX, this.kingZ, 9.2);
+    const kingTarget = this.findClosestEnemy(this.kingX, this.kingZ, 9.6);
     if (kingTarget) {
       if (mag <= 0.08) {
         this.kingFacing = Math.atan2(kingTarget.x - this.kingX, kingTarget.z - this.kingZ);
         this.kingGroup.rotation.y = this.kingFacing;
       }
       if (this.kingFireCooldown <= 0) {
-        const kingDmg = (11 + this.config.levelNumber * 2.5) * this.config.unitPower;
-        this.fireArrow(this.kingX, 1.55, this.kingZ, kingTarget, kingDmg, false, 0);
-        this.kingFireCooldown = Math.max(0.18, 0.48 / Math.max(1, this.config.fireRate * 0.18));
+        const kingDmg = (12 + this.config.levelNumber * 2.5) * this.config.towerPower;
+        this.kingBowRecoil = 1;
+        if (this.config.doctrine === "dragon") {
+          this.fireProjectile(this.kingX, 1.6, this.kingZ - 0.18, kingTarget, kingDmg * 0.85, "flame", 1.1);
+          this.fireProjectile(this.kingX, 1.6, this.kingZ + 0.18, kingTarget, kingDmg * 0.85, "flame", 1.1);
+        } else if (this.config.doctrine === "frost") {
+          this.fireProjectile(this.kingX, 1.6, this.kingZ, kingTarget, kingDmg * 1.05, "frost", 0.9);
+        } else {
+          this.fireProjectile(this.kingX, 1.6, this.kingZ, kingTarget, kingDmg, "arrow", 0);
+        }
+        this.kingFireCooldown = Math.max(0.18, 0.44 - (this.config.heroLevel - 1) * 0.032);
       }
     }
 
-    // 5. Enemy Wave Spawning
+    // 4. Wave Spawning & Passive Wave-Clear Castle Repair
     if (this.waveQueue.length > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         const nextKind = this.waveQueue.shift()!;
         this.spawnEnemy(nextKind);
         const lvl = this.config.levelNumber;
-        this.spawnTimer = Math.max(0.48, 1.25 - lvl * 0.045 - (this.currentWave - 1) * 0.08);
+        this.spawnTimer = Math.max(0.46, 1.24 - lvl * 0.045 - (this.currentWave - 1) * 0.08);
       }
     } else if (this.enemies.length === 0) {
       if (this.currentWave < this.totalWaves) {
         this.waveBreakTimer += dt;
-        if (this.waveBreakTimer >= 1.35) {
+        if (this.waveBreakTimer >= 1.4) {
           this.waveBreakTimer = 0;
           this.currentWave += 1;
           this.waveQueue = this.buildWaveQueue(this.currentWave, this.config.levelNumber);
           this.spawnTimer = 0.4;
+
+          // Clean wave clear bonus: small castle repair!
+          const heal = Math.round(this.castleMaxHp * 0.08);
+          this.castleHp = Math.min(this.castleMaxHp, this.castleHp + heal);
+          this.updateCastleBadge();
+
           soundEngine.playPowerUp();
           this.particles.spawnPopup(
             this.kingX,
-            3.3,
+            3.4,
             this.kingZ,
             this.currentWave === this.totalWaves
               ? "SON DALGA • BOSS GELİYOR!"
-              : `DALGA ${this.currentWave}/${this.totalWaves}!`,
+              : `DALGA ${this.currentWave}/${this.totalWaves}! (+${heal} KALE)`,
             "#fde047",
             1.25
           );
@@ -1403,35 +1798,59 @@ export class King3DEngine {
       }
     }
 
-    // 6. Update Enemies
+    // 5. Update Enemies
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.hp <= 0) {
         this.enemies.splice(i, 1);
         continue;
       }
-      e.z += e.speed * dt;
-      e.bobPhase += dt * (e.kind === "raider" ? 11 : 3.2);
-      const bobY = e.kind === "raider" ? Math.abs(Math.sin(e.bobPhase)) * 0.2 : Math.sin(e.bobPhase) * 0.25;
+
+      if (e.slowTimer > 0) {
+        e.slowTimer = Math.max(0, e.slowTimer - dt);
+        e.frostAura.visible = e.slowTimer > 0;
+        e.frostAura.rotation.z += dt * 3;
+      }
+      const speedMult = e.slowTimer > 0 ? 0.55 : 1.0;
+
+      e.z += e.speed * speedMult * dt;
+      e.bobPhase += dt * (e.kind === "raider" ? 11 : 3.2) * speedMult;
+      const bobY =
+        e.kind === "raider"
+          ? Math.abs(Math.sin(e.bobPhase)) * 0.22
+          : Math.sin(e.bobPhase) * 0.26;
       e.group.position.set(e.x, -1.65 + bobY, e.z);
+
+      if (e.propellers) {
+        for (const prop of e.propellers) prop.rotation.x += dt * 16;
+      }
+      if (e.legs) {
+        e.legs[0].rotation.x = Math.sin(e.bobPhase) * 0.65;
+        e.legs[1].rotation.x = -Math.sin(e.bobPhase) * 0.65;
+      }
 
       if (e.hitFlash > 0) {
         e.hitFlash = Math.max(0, e.hitFlash - dt);
-        const s = 1 + e.hitFlash * 0.8;
-        e.group.scale.setScalar(s);
+        e.group.scale.setScalar(1 + e.hitFlash * 0.85);
       } else {
         e.group.scale.setScalar(1);
       }
 
       if (e.z >= CASTLE_Z - 0.9) {
-        // Enemy slams Royal Castle Gate!
         this.castleHp = Math.max(0, this.castleHp - e.damageToCastle);
         this.updateCastleBadge();
         this.hitVignetteTimer = 0.28;
         this.triggerShake(0.38, 0.25);
         soundEngine.playExplosion();
         this.particles.spawnExplosion(e.x, 0.5, CASTLE_Z - 0.8);
-        this.particles.spawnPopup(LANE_X, 2.8, CASTLE_Z - 1.5, `-${e.damageToCastle} KALE!`, "#fb7185", 1.15);
+        this.particles.spawnPopup(
+          LANE_X,
+          3.0,
+          CASTLE_Z - 1.5,
+          `-${e.damageToCastle} KALE!`,
+          "#fb7185",
+          1.15
+        );
         this.scene.remove(e.group);
         this.enemies.splice(i, 1);
 
@@ -1442,54 +1861,74 @@ export class King3DEngine {
       }
     }
 
-    // 7. Update Arrows & Collisions
-    for (let i = this.arrows.length - 1; i >= 0; i--) {
-      const a = this.arrows[i];
+    // 6. Update Projectiles & Collisions
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const a = this.projectiles[i];
+      a.vy -= a.gravity * dt;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       a.z += a.vz * dt;
       a.life -= dt;
       a.mesh.position.set(a.x, a.y, a.z);
+      if (a.kind === "frost") {
+        a.mesh.rotation.y += dt * 10;
+        a.mesh.rotation.x += dt * 8;
+      }
 
-      let hit = false;
-      for (const e of this.enemies) {
-        if (e.hp <= 0) continue;
-        const dist = Math.hypot(a.x - e.x, a.z - e.z);
-        if (dist <= e.radius + 0.35) {
-          hit = true;
-          if (a.splashRadius > 0) {
-            this.particles.spawnExplosion(a.x, 0.4, a.z);
-            for (const other of this.enemies) {
-              if (other.hp > 0 && Math.hypot(other.x - a.x, other.z - a.z) <= a.splashRadius) {
-                this.damageEnemy(other, a.damage, other.x, other.z);
-              }
-            }
-          } else {
-            this.damageEnemy(e, a.damage, a.x, a.z);
+      let hit = a.kind === "mortar" && a.y <= -1.2;
+      let directEnemy: DefenseEnemy | null = null;
+      if (!hit) {
+        for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
+          const dist = Math.hypot(a.x - e.x, a.z - e.z);
+          if (dist <= e.radius + 0.36 && (a.kind !== "mortar" || a.y < 1.8)) {
+            hit = true;
+            directEnemy = e;
+            break;
           }
-          break;
+        }
+      }
+
+      if (hit) {
+        const applyFrost = a.kind === "frost";
+        if (a.splashRadius > 0) {
+          if (a.kind === "mortar") {
+            soundEngine.playExplosion();
+            this.particles.spawnExplosion(a.x, 0.4, a.z);
+            this.triggerShake(0.16, 0.1);
+          } else {
+            this.particles.spawnBurst(a.x, 0.4, a.z, applyFrost ? 0x67e8f9 : 0xfb923c, 10, 7);
+          }
+          for (const other of this.enemies) {
+            if (other.hp > 0 && Math.hypot(other.x - a.x, other.z - a.z) <= a.splashRadius) {
+              this.damageEnemy(other, a.damage, other.x, other.z, applyFrost);
+            }
+          }
+        } else if (directEnemy) {
+          this.damageEnemy(directEnemy, a.damage, a.x, a.z, applyFrost);
         }
       }
 
       if (hit || a.life <= 0) {
         this.scene.remove(a.mesh);
-        this.arrows.splice(i, 1);
+        this.projectiles.splice(i, 1);
       }
     }
 
-    // 8. Update Dropped Gold Coins + King Magnet Sweep
+    // 7. Update Dropped Gold Coins + King Magnet Sweep
     let coinCollected = false;
+    const magnetRange = Math.min(6.4, 4.3 + (this.config.heroLevel - 1) * 0.25);
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i];
       c.age += dt;
 
-      if (c.y > 0.32 || c.vy > 0) {
+      if (c.y > 0.34 || c.vy > 0) {
         c.x += c.vx * dt;
         c.z += c.vz * dt;
         c.y += c.vy * dt;
         c.vy -= 18 * dt;
-        if (c.y <= 0.32) {
-          c.y = 0.32;
+        if (c.y <= 0.34) {
+          c.y = 0.34;
           c.vy = 0;
           c.vx = 0;
           c.vz = 0;
@@ -1500,16 +1939,15 @@ export class King3DEngine {
       const dz = this.kingZ - c.z;
       const dist = Math.hypot(dx, dz);
 
-      // Magnet pull when King rides close (or after 4s auto-pull so no coin is wasted)
-      if (dist < 4.2 || c.age > 4.5) {
-        const pull = dist < 4.2 ? 15 : 9;
+      if (dist < magnetRange || c.age > 4.2) {
+        const pull = dist < magnetRange ? 16 : 9.5;
         c.x += (dx / Math.max(0.1, dist)) * pull * dt;
         c.z += (dz / Math.max(0.1, dist)) * pull * dt;
         c.y += (1.1 - c.y) * Math.min(1, dt * 8);
       }
 
       c.mesh.position.set(c.x, c.y, c.z);
-      c.mesh.rotation.z += dt * 6;
+      c.mesh.rotation.z += dt * 6.5;
 
       if (dist < 1.15) {
         this.runGold += c.value;
@@ -1526,7 +1964,7 @@ export class King3DEngine {
       this.refreshPadVisuals();
     }
 
-    this.ultiCharge = Math.min(100, this.ultiCharge + dt * 2.5);
+    this.ultiCharge = Math.min(100, this.ultiCharge + dt * 2.6);
   }
 
   private findClosestEnemy(x: number, z: number, maxRange: number): DefenseEnemy | null {
@@ -1536,8 +1974,7 @@ export class King3DEngine {
       if (e.hp <= 0) continue;
       const d = Math.hypot(e.x - x, e.z - z);
       if (d <= maxRange) {
-        // Prioritize enemies closest to the Castle Gate (highest z)
-        const priority = d * 0.4 - e.z * 0.6;
+        const priority = d * 0.38 - e.z * 0.62;
         if (priority < bestScore) {
           bestScore = priority;
           best = e;
@@ -1747,8 +2184,12 @@ export class King3DEngine {
     this.clearDynamicEntities();
     this.particles.dispose();
     this.arrowGeom.dispose();
+    this.frostGeom.dispose();
+    this.mortarGeom.dispose();
     this.arrowBlueMat.dispose();
+    this.arrowFrostMat.dispose();
     this.arrowFlameMat.dispose();
+    this.mortarMat.dispose();
     this.coinGeom.dispose();
     this.coinMat.dispose();
     this.castleBadge.texture.dispose();

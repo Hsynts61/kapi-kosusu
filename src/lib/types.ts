@@ -1,8 +1,18 @@
 export type GameMode = "runner" | "cannon" | "king";
-export type UpgradeKey = "squad" | "income" | "power";
+export type UpgradeKey =
+  | "squad"
+  | "income"
+  | "power"
+  | "mob_rate"
+  | "mob_champ"
+  | "mob_power"
+  | "king_tower"
+  | "king_castle"
+  | "king_hero";
 
 export type CannonId = "classic" | "twin" | "rapid" | "titan";
 export type SkinId = "blue" | "fire" | "gold" | "neon";
+export type KingDoctrineId = "royal" | "frost" | "dragon";
 
 export interface CannonDefinition {
   id: CannonId;
@@ -185,6 +195,57 @@ export function getHeroDef(id?: string): HeroDefinition {
   return HERO_DEFINITIONS.find((h) => h.id === id) ?? HERO_DEFINITIONS[0];
 }
 
+export interface KingDoctrineDefinition {
+  id: KingDoctrineId;
+  name: string;
+  desc: string;
+  perkLabel: string;
+  cost: number;
+  bodyColor: string;
+  accentColor: string;
+  emoji: string;
+}
+
+export const KING_DOCTRINE_DEFINITIONS: KingDoctrineDefinition[] = [
+  {
+    id: "royal",
+    name: "Kraliyet Muhafızı",
+    desc: "Dengeli ok atışı ve güvenilir kale savunması.",
+    perkLabel: "Dengeli Okçu Kral",
+    cost: 0,
+    bodyColor: "#1d4ed8",
+    accentColor: "#60a5fa",
+    emoji: "👑",
+  },
+  {
+    id: "frost",
+    name: "Buzul Kralı",
+    desc: "Kralın okları düşmanları %35 yavaşlatır ve buz kristali saçar!",
+    perkLabel: "Buz Yavaşlatma Okları",
+    cost: 650,
+    bodyColor: "#0284c7",
+    accentColor: "#67e8f9",
+    emoji: "❄️",
+  },
+  {
+    id: "dragon",
+    name: "Ejderha Lordu",
+    desc: "Kral aynı anda 2 alevli ok atar ve +%25 daha fazla kule altını toplar!",
+    perkLabel: "2x Alev Oku + %25 Altın",
+    cost: 1350,
+    bodyColor: "#b91c1c",
+    accentColor: "#fbbf24",
+    emoji: "🐉",
+  },
+];
+
+export function getKingDoctrineDef(id?: string): KingDoctrineDefinition {
+  return (
+    KING_DOCTRINE_DEFINITIONS.find((d) => d.id === id) ??
+    KING_DOCTRINE_DEFINITIONS[0]
+  );
+}
+
 export interface ChapterDefinition {
   id: number; // 1..4
   name: string;
@@ -248,6 +309,12 @@ export interface PlayerProfile {
   upgrade_squad: number;
   upgrade_income: number;
   upgrade_power: number;
+  mob_upgrade_rate: number;
+  mob_upgrade_champ: number;
+  mob_upgrade_power: number;
+  king_upgrade_tower: number;
+  king_upgrade_castle: number;
+  king_upgrade_hero: number;
   games_played: number;
   total_wins: number;
   equipped_cannon: CannonId;
@@ -256,6 +323,8 @@ export interface PlayerProfile {
   unlocked_skins: SkinId[];
   equipped_hero: HeroId;
   unlocked_heroes: HeroId[];
+  equipped_king_doctrine: KingDoctrineId;
+  unlocked_king_doctrines: KingDoctrineId[];
   level_stars: Record<string, number>; // e.g. { "1": 3, "2": 2 }
   claimed_chapters: number[]; // e.g. [1, 2]
   updated_at?: string;
@@ -274,9 +343,21 @@ export interface LeaderboardEntry {
   updated_at: string;
 }
 
+export type ProfileUpgradeField =
+  | "upgrade_squad"
+  | "upgrade_income"
+  | "upgrade_power"
+  | "mob_upgrade_rate"
+  | "mob_upgrade_champ"
+  | "mob_upgrade_power"
+  | "king_upgrade_tower"
+  | "king_upgrade_castle"
+  | "king_upgrade_hero";
+
 export interface UpgradeDefinition {
   key: UpgradeKey;
-  field: "upgrade_squad" | "upgrade_income" | "upgrade_power";
+  mode: GameMode;
+  field: ProfileUpgradeField;
   title: string;
   shortDesc: string;
   baseCost: number;
@@ -284,31 +365,95 @@ export interface UpgradeDefinition {
 }
 
 export const UPGRADE_DEFINITIONS: UpgradeDefinition[] = [
+  // 1. Kapı Koşusu 3D
   {
     key: "squad",
+    mode: "runner",
     field: "upgrade_squad",
-    title: "Ordu / Atış Hızı",
-    shortDesc: "Daha büyük ordu & hızlı top",
+    title: "Başlangıç Ordusu",
+    shortDesc: "Daha kalabalık başla",
     baseCost: 50,
     costMultiplier: 1.55,
   },
   {
     key: "income",
+    mode: "runner",
     field: "upgrade_income",
     title: "Altın Çarpanı",
-    shortDesc: "Ödül altınlarını artır",
+    shortDesc: "Bölüm ödüllerini katla",
     baseCost: 65,
     costMultiplier: 1.6,
   },
   {
     key: "power",
+    mode: "runner",
     field: "upgrade_power",
-    title: "Birim Gücü",
-    shortDesc: "Boss ve kalede yüksek hasar",
+    title: "Asker Gücü",
+    shortDesc: "Silah ve Boss hasarı",
     baseCost: 75,
     costMultiplier: 1.62,
   },
+  // 2. Ordu Topu 3D
+  {
+    key: "mob_rate",
+    mode: "cannon",
+    field: "mob_upgrade_rate",
+    title: "Top Atış Hızı",
+    shortDesc: "Saniyede daha çok asker",
+    baseCost: 55,
+    costMultiplier: 1.55,
+  },
+  {
+    key: "mob_champ",
+    mode: "cannon",
+    field: "mob_upgrade_champ",
+    title: "Şampiyon Şarjı",
+    shortDesc: "Dev Şampiyon daha hızlı",
+    baseCost: 70,
+    costMultiplier: 1.58,
+  },
+  {
+    key: "mob_power",
+    mode: "cannon",
+    field: "mob_upgrade_power",
+    title: "Kuşatma Gücü",
+    shortDesc: "Kızıl Kaleye yüksek hasar",
+    baseCost: 75,
+    costMultiplier: 1.62,
+  },
+  // 3. Kral Savunması 3D
+  {
+    key: "king_tower",
+    mode: "king",
+    field: "king_upgrade_tower",
+    title: "Kule Hasarı",
+    shortDesc: "Balista, Buz & Alev topu",
+    baseCost: 60,
+    costMultiplier: 1.58,
+  },
+  {
+    key: "king_castle",
+    mode: "king",
+    field: "king_upgrade_castle",
+    title: "Kale Zırhı",
+    shortDesc: "Kale canı & dayanıklılık",
+    baseCost: 55,
+    costMultiplier: 1.55,
+  },
+  {
+    key: "king_hero",
+    mode: "king",
+    field: "king_upgrade_hero",
+    title: "Kral & Hazine",
+    shortDesc: "Başlangıç altını & ok hızı",
+    baseCost: 65,
+    costMultiplier: 1.6,
+  },
 ];
+
+export function getUpgradesForMode(mode: GameMode): UpgradeDefinition[] {
+  return UPGRADE_DEFINITIONS.filter((u) => u.mode === mode);
+}
 
 export function getUpgradeCost(key: UpgradeKey, currentLevel: number): number {
   const def = UPGRADE_DEFINITIONS.find((u) => u.key === key)!;
@@ -320,8 +465,26 @@ export function getStartingSquadSize(upgradeSquad: number): number {
   return 5 + (Math.max(1, upgradeSquad) - 1) * 3;
 }
 
-export function getCannonFireRate(upgradeSquad: number): number {
-  return Number(Math.min(18, 5.5 + (Math.max(1, upgradeSquad) - 1) * 0.9).toFixed(2));
+export function getCannonFireRate(mobUpgradeRate: number): number {
+  return Number(Math.min(20, 5.5 + (Math.max(1, mobUpgradeRate) - 1) * 0.95).toFixed(2));
+}
+
+export function getMobChampChargeBonus(mobUpgradeChamp: number): number {
+  return Number((1 + (Math.max(1, mobUpgradeChamp) - 1) * 0.22).toFixed(2));
+}
+
+export function getKingStartingGold(kingUpgradeHero: number): number {
+  return 50 + (Math.max(1, kingUpgradeHero) - 1) * 14;
+}
+
+export function getKingCastleBonusHp(kingUpgradeCastle: number): number {
+  return (Math.max(1, kingUpgradeCastle) - 1) * 35;
+}
+
+export function getKingTowerPower(kingUpgradeTower: number, skinId?: SkinId): number {
+  const base = 1 + (Math.max(1, kingUpgradeTower) - 1) * 0.24;
+  const skinMult = getSkinDef(skinId).powerMult;
+  return Number((base * skinMult).toFixed(2));
 }
 
 export function getIncomeMultiplier(upgradeIncome: number, skinId?: SkinId): number {
@@ -439,6 +602,12 @@ export function createDefaultProfile(playerId: string): PlayerProfile {
     upgrade_squad: 1,
     upgrade_income: 1,
     upgrade_power: 1,
+    mob_upgrade_rate: 1,
+    mob_upgrade_champ: 1,
+    mob_upgrade_power: 1,
+    king_upgrade_tower: 1,
+    king_upgrade_castle: 1,
+    king_upgrade_hero: 1,
     games_played: 0,
     total_wins: 0,
     equipped_cannon: "classic",
@@ -447,6 +616,8 @@ export function createDefaultProfile(playerId: string): PlayerProfile {
     unlocked_skins: ["blue"],
     equipped_hero: "tank",
     unlocked_heroes: ["tank"],
+    equipped_king_doctrine: "royal",
+    unlocked_king_doctrines: ["royal"],
     level_stars: {},
     claimed_chapters: [],
     updated_at: new Date().toISOString(),
@@ -491,6 +662,13 @@ export function sanitizeHero(raw: unknown): HeroId {
   return "tank";
 }
 
+export function sanitizeKingDoctrine(raw: unknown): KingDoctrineId {
+  if (typeof raw === "string" && KING_DOCTRINE_DEFINITIONS.some((d) => d.id === raw)) {
+    return raw as KingDoctrineId;
+  }
+  return "royal";
+}
+
 export function sanitizeCannonList(raw: unknown): CannonId[] {
   const set = new Set<CannonId>(["classic"]);
   const list = Array.isArray(raw)
@@ -526,6 +704,19 @@ export function sanitizeHeroList(raw: unknown): HeroId[] {
     : [];
   for (const item of list) {
     set.add(sanitizeHero(item));
+  }
+  return Array.from(set);
+}
+
+export function sanitizeKingDoctrineList(raw: unknown): KingDoctrineId[] {
+  const set = new Set<KingDoctrineId>(["royal"]);
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+    ? raw.split(",")
+    : [];
+  for (const item of list) {
+    set.add(sanitizeKingDoctrine(item));
   }
   return Array.from(set);
 }
@@ -594,6 +785,12 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
   const equippedHero = sanitizeHero(input.equipped_hero);
   if (!unlockedHeroes.includes(equippedHero)) unlockedHeroes.push(equippedHero);
 
+  const unlockedKingDoctrines = sanitizeKingDoctrineList(input.unlocked_king_doctrines);
+  const equippedKingDoctrine = sanitizeKingDoctrine(input.equipped_king_doctrine);
+  if (!unlockedKingDoctrines.includes(equippedKingDoctrine)) {
+    unlockedKingDoctrines.push(equippedKingDoctrine);
+  }
+
   return {
     player_id: playerId,
     username: sanitizeUsername(input.username),
@@ -608,6 +805,12 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     upgrade_squad: clampInt(input.upgrade_squad, 1, 200, 1),
     upgrade_income: clampInt(input.upgrade_income, 1, 200, 1),
     upgrade_power: clampInt(input.upgrade_power, 1, 200, 1),
+    mob_upgrade_rate: clampInt(input.mob_upgrade_rate, 1, 200, 1),
+    mob_upgrade_champ: clampInt(input.mob_upgrade_champ, 1, 200, 1),
+    mob_upgrade_power: clampInt(input.mob_upgrade_power, 1, 200, 1),
+    king_upgrade_tower: clampInt(input.king_upgrade_tower, 1, 200, 1),
+    king_upgrade_castle: clampInt(input.king_upgrade_castle, 1, 200, 1),
+    king_upgrade_hero: clampInt(input.king_upgrade_hero, 1, 200, 1),
     games_played: clampInt(input.games_played, 0, 999_999, 0),
     total_wins: clampInt(input.total_wins, 0, 999_999, 0),
     equipped_cannon: equippedCannon,
@@ -616,6 +819,8 @@ export function sanitizePlayerPayload(input: Partial<PlayerProfile>): PlayerProf
     unlocked_skins: unlockedSkins,
     equipped_hero: equippedHero,
     unlocked_heroes: unlockedHeroes,
+    equipped_king_doctrine: equippedKingDoctrine,
+    unlocked_king_doctrines: unlockedKingDoctrines,
     level_stars: sanitizeLevelStars(input.level_stars),
     claimed_chapters: sanitizeClaimedChapters(input.claimed_chapters),
     updated_at: new Date().toISOString(),

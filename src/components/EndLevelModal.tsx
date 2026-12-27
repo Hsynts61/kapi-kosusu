@@ -2,12 +2,13 @@
 
 import { ArrowRight, Coins, RotateCcw, Sparkles, Star, Trophy } from "lucide-react";
 import type { RunSummary } from "@/game/types";
-import type { PlayerProfile, UpgradeKey } from "@/lib/types";
+import type { GameMode, PlayerProfile, UpgradeKey } from "@/lib/types";
 import { UpgradeShop } from "./UpgradeShop";
 
 interface EndLevelModalProps {
   summary: RunSummary;
   profile: PlayerProfile;
+  mode: GameMode;
   isNewHighScore: boolean;
   onContinue: () => void;
   onBuyUpgrade: (key: UpgradeKey) => void;
@@ -17,6 +18,7 @@ interface EndLevelModalProps {
 export function EndLevelModal({
   summary,
   profile,
+  mode,
   isNewHighScore,
   onContinue,
   onBuyUpgrade,
@@ -24,6 +26,27 @@ export function EndLevelModal({
 }: EndLevelModalProps) {
   const { won } = summary;
   const stars = summary.starsEarned ?? (won ? 3 : 0);
+
+  const defeatTitle =
+    mode === "king"
+      ? "KALE DÜŞTÜ!"
+      : mode === "cannon"
+      ? "SAVUNMA AŞILDI!"
+      : "ORDUN TÜKENDİ!";
+
+  const victoryTitle =
+    mode === "king"
+      ? "KALE SAVUNULDU!"
+      : mode === "cannon"
+      ? "KIZIL KALE YIKILDI!"
+      : "BÖLÜM TAMAMLANDI!";
+
+  const upgradeHeader =
+    mode === "king"
+      ? "Kral Savunması Geliştirmeleri"
+      : mode === "cannon"
+      ? "Ordu Topu Geliştirmeleri"
+      : "Kapı Koşusu Geliştirmeleri";
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm">
@@ -51,7 +74,7 @@ export function EndLevelModal({
 
           <h2 className="flex items-center gap-1.5 text-2xl font-black tracking-tight">
             {won && <Sparkles className="h-5 w-5 text-amber-300" />}
-            <span>{won ? "BÖLÜM TAMAMLANDI!" : "ORDUN TÜKENDİ!"}</span>
+            <span>{won ? victoryTitle : defeatTitle}</span>
           </h2>
 
           <p className="mt-0.5 text-xs font-semibold text-slate-300">
@@ -59,6 +82,8 @@ export function EndLevelModal({
               ? summary.isEndless
                 ? `Sonsuz Mod #${summary.levelNumber - 20} geçildi!`
                 : `${summary.levelNumber}. Bölüm zaferle tamamlandı!`
+              : mode === "king"
+              ? "Kulelerini ve kaleni güçlendirip tekrar savun!"
               : "Ordunu güçlendirip tekrar saldırabilirsin."}
           </p>
 
@@ -90,7 +115,7 @@ export function EndLevelModal({
           {won && (
             <div className="col-span-2 mt-1 flex items-center justify-between border-t border-white/10 pt-2 text-[11px]">
               <span className="text-slate-300">
-                Bonus Merdiveni:{" "}
+                {mode === "king" ? "Kale Bonusu:" : "Bonus Çarpanı:"}{" "}
                 <strong className="text-emerald-400">x{summary.bonusMultiplier}</strong>
               </span>
               <span className="text-slate-300">
@@ -101,16 +126,21 @@ export function EndLevelModal({
           )}
         </div>
 
-        {/* Inline Upgrades */}
+        {/* Mode-Specific Inline Upgrades */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between px-0.5 text-[11px] font-bold text-slate-300">
-            <span>Altınlarınla Geliştir</span>
+            <span>{upgradeHeader}</span>
             <span className="flex items-center gap-1 text-amber-300 tabular-nums">
               <Coins className="h-3 w-3" />
               {profile.coins.toLocaleString("tr-TR")}
             </span>
           </div>
-          <UpgradeShop profile={profile} onBuyUpgrade={onBuyUpgrade} compact />
+          <UpgradeShop
+            profile={profile}
+            mode={mode}
+            onBuyUpgrade={onBuyUpgrade}
+            compact
+          />
         </div>
 
         {/* Actions */}

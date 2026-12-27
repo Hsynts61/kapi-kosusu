@@ -23,6 +23,11 @@ import {
   getCannonFireRate,
   getHeroDef,
   getIncomeMultiplier,
+  getKingCastleBonusHp,
+  getKingDoctrineDef,
+  getKingStartingGold,
+  getKingTowerPower,
+  getMobChampChargeBonus,
   getSkinDef,
   getStartingSquadSize,
   getUnitPower,
@@ -33,6 +38,8 @@ import {
   sanitizeClaimedChapters,
   sanitizeHero,
   sanitizeHeroList,
+  sanitizeKingDoctrine,
+  sanitizeKingDoctrineList,
   sanitizeLevelStars,
   sanitizeSkin,
   sanitizeSkinList,
@@ -42,6 +49,7 @@ import {
   type CannonId,
   type GameMode,
   type HeroId,
+  type KingDoctrineId,
   type PlayerProfile,
   type SkinId,
   type UpgradeKey,
@@ -83,6 +91,8 @@ function loadLocalProfile(): PlayerProfile {
           unlocked_skins: sanitizeSkinList(parsed.unlocked_skins),
           equipped_hero: sanitizeHero(parsed.equipped_hero),
           unlocked_heroes: sanitizeHeroList(parsed.unlocked_heroes),
+          equipped_king_doctrine: sanitizeKingDoctrine(parsed.equipped_king_doctrine),
+          unlocked_king_doctrines: sanitizeKingDoctrineList(parsed.unlocked_king_doctrines),
           level_stars: sanitizeLevelStars(parsed.level_stars),
           claimed_chapters: sanitizeClaimedChapters(parsed.claimed_chapters),
         };
@@ -127,12 +137,13 @@ function buildCannonConfig(profile: PlayerProfile): MobControlConfig {
   const skin = getSkinDef(profile.equipped_skin);
   return {
     levelNumber: profile.mob_level,
-    fireRate: getCannonFireRate(profile.upgrade_squad),
+    fireRate: getCannonFireRate(profile.mob_upgrade_rate ?? 1),
     incomeMultiplier: getIncomeMultiplier(profile.upgrade_income, profile.equipped_skin),
-    unitPower: getUnitPower(profile.upgrade_power, profile.equipped_skin),
+    unitPower: getUnitPower(profile.mob_upgrade_power ?? 1, profile.equipped_skin),
     cannonBarrels: cannon.barrels,
     cannonFireRateMult: cannon.fireRateMult,
-    championChargeMult: cannon.championChargeMult,
+    championChargeMult:
+      cannon.championChargeMult * getMobChampChargeBonus(profile.mob_upgrade_champ ?? 1),
     cannonBodyColor: cannon.bodyColor,
     cannonAccentColor: cannon.accentColor,
     unitBodyColor: skin.bodyColor,
@@ -144,10 +155,12 @@ function buildKingConfig(profile: PlayerProfile): KingDefenseConfig {
   const skin = getSkinDef(profile.equipped_skin);
   return {
     levelNumber: profile.king_level ?? 1,
-    startingGold: 45 + (Math.max(1, profile.upgrade_squad) - 1) * 8,
-    fireRate: getCannonFireRate(profile.upgrade_squad),
+    startingGold: getKingStartingGold(profile.king_upgrade_hero ?? 1),
+    castleBonusHp: getKingCastleBonusHp(profile.king_upgrade_castle ?? 1),
+    towerPower: getKingTowerPower(profile.king_upgrade_tower ?? 1, profile.equipped_skin),
+    heroLevel: profile.king_upgrade_hero ?? 1,
     incomeMultiplier: getIncomeMultiplier(profile.upgrade_income, profile.equipped_skin),
-    unitPower: getUnitPower(profile.upgrade_power, profile.equipped_skin),
+    doctrine: profile.equipped_king_doctrine ?? "royal",
     unitBodyColor: skin.bodyColor,
     unitHeadColor: skin.headColor,
   };
@@ -167,6 +180,12 @@ const INITIAL_SSR_PROFILE: PlayerProfile = {
   upgrade_squad: 1,
   upgrade_income: 1,
   upgrade_power: 1,
+  mob_upgrade_rate: 1,
+  mob_upgrade_champ: 1,
+  mob_upgrade_power: 1,
+  king_upgrade_tower: 1,
+  king_upgrade_castle: 1,
+  king_upgrade_hero: 1,
   games_played: 0,
   total_wins: 0,
   equipped_cannon: "classic",
@@ -175,6 +194,8 @@ const INITIAL_SSR_PROFILE: PlayerProfile = {
   unlocked_skins: ["blue"],
   equipped_hero: "tank",
   unlocked_heroes: ["tank"],
+  equipped_king_doctrine: "royal",
+  unlocked_king_doctrines: ["royal"],
   level_stars: {},
   claimed_chapters: [],
 };
@@ -314,6 +335,12 @@ export function GameShell() {
             upgrade_squad: Math.max(initial.upgrade_squad, remote.upgrade_squad),
             upgrade_income: Math.max(initial.upgrade_income, remote.upgrade_income),
             upgrade_power: Math.max(initial.upgrade_power, remote.upgrade_power),
+            mob_upgrade_rate: Math.max(initial.mob_upgrade_rate ?? 1, remote.mob_upgrade_rate ?? 1),
+            mob_upgrade_champ: Math.max(initial.mob_upgrade_champ ?? 1, remote.mob_upgrade_champ ?? 1),
+            mob_upgrade_power: Math.max(initial.mob_upgrade_power ?? 1, remote.mob_upgrade_power ?? 1),
+            king_upgrade_tower: Math.max(initial.king_upgrade_tower ?? 1, remote.king_upgrade_tower ?? 1),
+            king_upgrade_castle: Math.max(initial.king_upgrade_castle ?? 1, remote.king_upgrade_castle ?? 1),
+            king_upgrade_hero: Math.max(initial.king_upgrade_hero ?? 1, remote.king_upgrade_hero ?? 1),
             games_played: Math.max(initial.games_played, remote.games_played ?? 0),
             total_wins: Math.max(initial.total_wins, remote.total_wins ?? 0),
             equipped_cannon: sanitizeCannon(remote.equipped_cannon || initial.equipped_cannon),
@@ -328,6 +355,15 @@ export function GameShell() {
             unlocked_heroes: Array.from(
               new Set([...initial.unlocked_heroes, ...(remote.unlocked_heroes ?? ["tank"])])
             ) as HeroId[],
+            equipped_king_doctrine: sanitizeKingDoctrine(
+              remote.equipped_king_doctrine || initial.equipped_king_doctrine
+            ),
+            unlocked_king_doctrines: Array.from(
+              new Set([
+                ...(initial.unlocked_king_doctrines ?? ["royal"]),
+                ...(remote.unlocked_king_doctrines ?? ["royal"]),
+              ])
+            ) as KingDoctrineId[],
             level_stars: mergedStars,
             claimed_chapters: Array.from(
               new Set([...initial.claimed_chapters, ...(remote.claimed_chapters ?? [])])
@@ -507,6 +543,40 @@ export function GameShell() {
         buildRunnerConfig(updated, selectedLevelRef.current)
       );
       cannonEngineRef.current?.updateReadyConfig(buildCannonConfig(updated));
+      kingEngineRef.current?.updateReadyConfig(buildKingConfig(updated));
+    },
+    [commitProfile]
+  );
+
+  const handleSelectOrBuyKingDoctrine = useCallback(
+    (id: KingDoctrineId) => {
+      const def = getKingDoctrineDef(id);
+      const cur = profileRef.current;
+      const unlocked = cur.unlocked_king_doctrines ?? ["royal"];
+      const owned = unlocked.includes(id);
+
+      if (!owned) {
+        if (cur.coins < def.cost) return;
+        soundEngine.playUpgrade();
+        const updated: PlayerProfile = {
+          ...cur,
+          coins: cur.coins - def.cost,
+          unlocked_king_doctrines: [...unlocked, id],
+          equipped_king_doctrine: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        kingEngineRef.current?.updateReadyConfig(buildKingConfig(updated));
+      } else {
+        soundEngine.playClick();
+        const updated: PlayerProfile = {
+          ...cur,
+          equipped_king_doctrine: id,
+          updated_at: new Date().toISOString(),
+        };
+        commitProfile(updated);
+        kingEngineRef.current?.updateReadyConfig(buildKingConfig(updated));
+      }
     },
     [commitProfile]
   );
@@ -911,6 +981,7 @@ export function GameShell() {
           <EndLevelModal
             summary={runSummary}
             profile={profile}
+            mode={mode}
             isNewHighScore={isNewHighScore}
             onContinue={handleContinueAfterRun}
             onBuyUpgrade={handleBuyUpgrade}
@@ -935,7 +1006,7 @@ export function GameShell() {
           />
         )}
 
-        {/* Arsenal Modal (Heroes, Cannons, Skins & Permanent Upgrades) */}
+        {/* Arsenal Modal (Heroes, Cannons, King Doctrines, Skins & Per-Game Upgrades) */}
         {arsenalOpen && (
           <ArsenalModal
             profile={profile}
@@ -947,6 +1018,7 @@ export function GameShell() {
             onSelectOrBuyCannon={handleSelectOrBuyCannon}
             onSelectOrBuySkin={handleSelectOrBuySkin}
             onSelectOrBuyHero={handleSelectOrBuyHero}
+            onSelectOrBuyKingDoctrine={handleSelectOrBuyKingDoctrine}
             onBuyUpgrade={handleBuyUpgrade}
           />
         )}
