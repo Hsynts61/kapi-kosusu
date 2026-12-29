@@ -24,7 +24,6 @@ import {
   createContactShadow,
   createProceduralPBRSurface,
   createReflectiveWater,
-  createVolumetricBeam,
   type PBRSurfaceMaps,
 } from "./pbrPipeline";
 import { SoldierPool3D, type SoldierPose } from "./soldierPool";
@@ -287,16 +286,6 @@ export class Mob3DEngine {
       this.scene.add(river.mesh);
       this.oasisRivers.push(river);
     }
-
-    // Layer 10: Volumetric Sunbeams + Dramatic Crimson Fortress Spotlight
-    const sunBeam = createVolumetricBeam(0xfef3c7, 0.9, 3.8, 18, 0.14);
-    sunBeam.position.set(-2.5, 8.2, 2.0);
-    sunBeam.rotation.z = 0.28;
-    this.scene.add(sunBeam);
-
-    const fortBeam = createVolumetricBeam(0xfb7185, 0.8, 3.4, 14, 0.16);
-    fortBeam.position.set(0, 6.8, FORTRESS_Z);
-    this.scene.add(fortBeam);
 
     // Metallic curved canyon side guardrails
     const railMat = new THREE.MeshStandardMaterial({

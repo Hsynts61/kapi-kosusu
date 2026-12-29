@@ -29,7 +29,6 @@ import {
   applyProceduralHDRI,
   createProceduralPBRSurface,
   createReflectiveWater,
-  createVolumetricBeam,
   type PBRSurfaceMaps,
   type SkyPreset,
 } from "./pbrPipeline";
@@ -886,17 +885,6 @@ export class Runner3DEngine {
       this.worldGroup.add(canal.mesh);
       this.sideWaters.push(canal);
     }
-
-    // Layer 10: Dramatic Volumetric Spotlight over the Boss Arena
-    const bossSpot = createVolumetricBeam(
-      this.biome.id === "cyber" ? 0x22d3ee : 0xfde047,
-      1.2,
-      5.2,
-      20,
-      0.16
-    );
-    bossSpot.position.set(0, 9.5, this.bossZ);
-    this.worldGroup.add(bossSpot);
 
     // 4. Roadside 3D Biome Scenery (Trees/Cacti, Ice Spires, Lava Pillars, Cyber Towers)
     const propPrimaryMat = new THREE.MeshStandardMaterial({

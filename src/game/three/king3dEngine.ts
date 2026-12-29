@@ -25,7 +25,6 @@ import {
   createProceduralPBRSurface,
   createReflectiveWater,
   createSSSMaterial,
-  createVolumetricBeam,
   type PBRSurfaceMaps,
   type SkyPreset,
 } from "./pbrPipeline";
@@ -213,7 +212,6 @@ export class King3DEngine {
   private atmosphere!: AmbientAtmosphere3D;
   private pbrMaps: PBRSurfaceMaps[] = [];
   private reflectiveRiver!: { mesh: THREE.Mesh; update: (dt: number) => void; dispose: () => void };
-  private volumetricBeams: THREE.Mesh[] = [];
   private paused = false;
   private timestep = new FixedTimestepAccumulator();
   private dragSensitivity = 1.0;
@@ -468,21 +466,6 @@ export class King3DEngine {
     this.reflectiveRiver = createReflectiveWater(5.8, 38, 0x38bdf8);
     this.reflectiveRiver.mesh.position.set(11.3, -1.52, 0);
     this.scene.add(this.reflectiveRiver.mesh);
-
-    // Layer 10: Volumetric Sunbeams / God-Rays streaming across plateau & castle
-    const beamCoords: [number, number, number][] = [
-      [-2.5, 7.5, -4.5],
-      [1.8, 8.0, 2.5],
-      [4.5, 7.2, 8.8],
-    ];
-    for (const [bx, by, bz] of beamCoords) {
-      const beam = createVolumetricBeam(0xfef3c7, 0.7, 3.2, 16, 0.13);
-      beam.position.set(bx, by, bz);
-      beam.rotation.z = -0.32;
-      beam.rotation.x = 0.14;
-      this.scene.add(beam);
-      this.volumetricBeams.push(beam);
-    }
 
     // 5. Medieval Royal Command Tent & Camp on Left Plateau
     const tentGroup = new THREE.Group();
